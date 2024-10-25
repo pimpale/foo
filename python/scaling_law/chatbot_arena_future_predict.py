@@ -10,7 +10,7 @@ from scipy.optimize import curve_fit
 from scipy.stats import lognorm
 from ipywidgets import interact
 import ipywidgets as widgets
-
+from utils.plot_markers import markers
 
 def sigmoid(x: np.ndarray, slope: float, shift: float) -> np.ndarray:
     return 1 / (1 + np.exp(-slope * (x - shift)))
@@ -59,7 +59,7 @@ def get_lognormal_cdf_fit_params(
         x_values,
         y_values,
         p0=p0,
-        bounds=([900, 0.01, 0.1], [2024, 10, 10]),
+        bounds=([800, 0.01, 0.1], [2024, 10, 10]),
         maxfev=5000,
     )
     return popt
@@ -119,7 +119,7 @@ plt.plot(
 
 
 # table of models that were ever at the top of the chatbot arena
-best_results = duckdb.sql(
+top1_results = duckdb.sql(
     """
     SELECT model, score, release_date
     FROM msrd
@@ -134,13 +134,13 @@ best_results = duckdb.sql(
 ).df()
 
 plt.scatter(
-    best_results["release_date"], best_results["score"], label="best", color="green"
+    top1_results["release_date"], top1_results["score"], label="best", color="green"
 )
 
 # drop llama 13b because it is an outlier
-best_results = best_results[best_results["score"] > 1000]
+top1_results = top1_results[top1_results["score"] > 1000]
 
-top1_params = stats.linregress(best_results["release_date"], best_results["score"])
+top1_params = stats.linregress(top1_results["release_date"], top1_results["score"])
 print(top1_params)
 
 # plot line
@@ -198,15 +198,16 @@ elo_scores = duckdb.sql(
 # scatter plot of each model's PC1 score vs. average success rate (labeled)
 
 
-fig, ax = plt.subplots(2, 1, figsize=(10, 10))
-ax1, ax2 = ax
+fig, ax = plt.subplots(3, 1, figsize=(10, 10))
+ax1, ax2, ax3 = ax
 
 ax1.set_xlabel("ELO Score")
 ax1.set_ylabel("Average Success Rate")
 ax1.set_ylim(0, 1)
 
 # Scatter plot of ELO score vs. success rate
-ax1.scatter(elo_scores["score"], elo_scores["success_rate"], label="success rate")
+for i, row in elo_scores.iterrows():
+    ax1.scatter(row["score"], row["success_rate"], label=row["model"], marker=markers[i])
 
 # fit a sigmoid to the data
 x_values = np.array(elo_scores["score"])
@@ -218,13 +219,10 @@ y_sigmoid = sigmoid(x_linspace, *params)
 ax1.plot(x_linspace, y_sigmoid, label="Sigmoid Fit", color="red")
 
 # fit a lognormal to the data
-params = get_lognormal_cdf_fit_params(x_values, y_values, [1000, 0.4, 2.6])
+params = get_lognormal_cdf_fit_params(x_values, y_values, [1200, 0.7, 2.6])
 print("Loc", params[0], "Sigma", params[1], "Mu", params[2])
 y_lognormal = lognormal_cdf(x_linspace, *params)
 ax1.plot(x_linspace, y_lognormal, label="Lognormal Fit", color="green")
-
-
-ax1.legend()
 
 # Try a linear transformation from ELO to year, then graph the success rate over time
 
@@ -239,7 +237,8 @@ x_values = (
 y_values = np.array(elo_scores["success_rate"])
 
 # Scatter plot of ELO score vs. success rate
-ax2.scatter(x_values, y_values, label="success rate")
+for i, row in elo_scores.iterrows():
+    ax2.scatter(x_values[i], y_values[i], marker=markers[i])
 
 ax2.set_xlabel("Year")
 ax2.set_ylabel("Average Success Rate")
@@ -250,15 +249,51 @@ params = get_sigmoid_parameters(x_values, y_values, [1, 2022])
 print("Slope", params[0], "Shift", params[1])
 x_linspace = np.linspace(2022, 2025.5, 512)
 y_sigmoid = sigmoid(x_linspace, *params)
-ax2.plot(x_linspace, y_sigmoid, label="Sigmoid Fit", color="red")
+ax2.plot(x_linspace, y_sigmoid, color="red")
 
 # fit a lognormal to the data
-params = get_lognormal_cdf_fit_params(x_values, y_values, [2022, 0.4, 2.6])
+params = get_lognormal_cdf_fit_params(x_values, y_values, [2022, 0.7, 2.6])
 print("Loc", params[0], "Sigma", params[1], "Mu", params[2])
 y_lognormal = lognormal_cdf(x_linspace, *params)
-ax2.plot(x_linspace, y_lognormal, label="Lognormal Fit", color="green")
+ax2.plot(x_linspace, y_lognormal, color="green")
 
-ax2.legend()
+
+# Try a linear transformation from ELO to year, then graph the success rate over time
+
+top1_score_2_releasedate = stats.linregress(
+    top1_results["score"], top1_results["release_date"]
+)
+
+x_values = (
+    np.array(elo_scores["score"]) * top1_score_2_releasedate.slope
+    + top1_score_2_releasedate.intercept
+)
+y_values = np.array(elo_scores["success_rate"])
+
+# Scatter plot of ELO score vs. success rate
+for i, row in elo_scores.iterrows():
+    ax3.scatter(x_values[i], y_values[i], marker=markers[i])
+
+ax3.set_xlabel("Year")
+ax3.set_ylabel("Average Success Rate")
+ax3.set_ylim(0, 1)
+
+# fit a sigmoid to the data
+params = get_sigmoid_parameters(x_values, y_values, [1, 2022])
+print("Slope", params[0], "Shift", params[1])
+x_linspace = np.linspace(2022, 2025.5, 512)
+y_sigmoid = sigmoid(x_linspace, *params)
+ax3.plot(x_linspace, y_sigmoid, color="red")
+
+# fit a lognormal to the data
+params = get_lognormal_cdf_fit_params(x_values, y_values, [2022, 0.7, 2.6])
+print("Loc", params[0], "Sigma", params[1], "Mu", params[2])
+y_lognormal = lognormal_cdf(x_linspace, *params)
+ax3.plot(x_linspace, y_lognormal, color="green")
+
+fig.legend(loc="upper center", bbox_to_anchor=(0.5, 1.05), ncol=4)
+
+
 
 #%% 
 
@@ -269,7 +304,7 @@ ax2.legend()
     sigma=widgets.FloatSlider(min=0, max=1, step=0.01, value=0.4),
     mu=widgets.FloatSlider(min=0, max=10, step=0.1, value=2.6),
 )
-def g(slope, shift, loc, sigma, mu):
+def g(loc, sigma, mu):
     x_values = (
         np.array(elo_scores["score"]) * top5_score_2_releasedate.slope
         + top5_score_2_releasedate.intercept
@@ -283,12 +318,36 @@ def g(slope, shift, loc, sigma, mu):
     plt.ylabel("Average Success Rate")
     plt.ylim(0, 1)
 
-    # fit a sigmoid to the data
-    params = get_sigmoid_parameters(x_values, y_values, [slope, shift])
-    print("Slope", params[0], "Shift", params[1])
-    x_linspace = np.linspace(2022, 2025.5, 512)
-    y_sigmoid = sigmoid(x_linspace, *params)
-    plt.plot(x_linspace, y_sigmoid, label="Sigmoid Fit", color="red")
+    # fit a lognormal to the data
+    params = get_lognormal_cdf_fit_params(x_values, y_values, [loc, sigma, mu])
+    print("Loc", params[0], "Sigma", params[1], "Mu", params[2])
+    y_lognormal = lognormal_cdf(x_linspace, *params)
+    plt.plot(x_linspace, y_lognormal, label="Lognormal Fit", color="green")
+
+    plt.legend()
+    plt.show()
+    
+#%% 
+
+# Try to figure out why the lognormal fit is so bad
+
+@interact(
+    loc=widgets.FloatSlider(min=1000, max=1600, step=0.1, value=1200),
+    sigma=widgets.FloatSlider(min=0, max=1, step=0.01, value=0.4),
+    mu=widgets.FloatSlider(min=0, max=10, step=0.1, value=2.6),
+)
+def g(loc, sigma, mu):
+    x_linspace = np.linspace(1000, 1600, 512)
+
+    x_values = np.array(elo_scores["score"])
+    y_values = np.array(elo_scores["success_rate"])
+
+    # Scatter plot of ELO score vs. success rate
+    plt.scatter(x_values, y_values, label="success rate")
+
+    plt.xlabel("Year")
+    plt.ylabel("Average Success Rate")
+    plt.ylim(0, 1)
 
     # fit a lognormal to the data
     params = get_lognormal_cdf_fit_params(x_values, y_values, [loc, sigma, mu])
