@@ -428,3 +428,29 @@ y = np.array(linfit_yintercepts)
 m, b = np.polyfit(x, y, 1)
 ax[1].plot(x, m*x + b, label=f"y = {m:.2f}x + {b:.2f}")
 ax[1].legend()
+
+# %%
+
+# Plot success rates vs Scaled Flop on all benchmarks
+benchmarks = ['MMLU', 'ARC-C', 'HellaSwag', 'Winograd', 'TruthfulQA', 'GSM8K', 'XWinograd', 'HumanEval']
+
+fig, ax = plt.subplots(1, 1, figsize=(14, 14))  # 1 columns
+for i, benchmark in enumerate(benchmarks):
+    xpoints = np.log10(base_llm_benchmark_eval["FLOPs (1E21)"])
+    ypoints = base_llm_benchmark_eval[benchmark]
+    # Fit a sigmoid to the data
+    params = get_scaled_sigmoid_parameters(xpoints, ypoints, p0=(1, 0, 0, 0.555))
+    # plot
+    xspace = np.linspace(xpoints.min(), xpoints.max(), 100)
+    y_sigmoid = scaled_sigmoid(xspace, *params)
+    # compute MSE
+    sigmoid_mse = np.mean((ypoints - scaled_sigmoid(xpoints, *params)) ** 2)
+    ax.set_title(f"{benchmark} vs FLOPs")
+    ax.set_xlabel("log10 FLOPs (1E21)")
+    ax.set_ylabel(f"{benchmark}")
+    ax.scatter(xpoints, ypoints, label=benchmark)
+    ax.plot(xspace, y_sigmoid, color="red")
+    ax.text(0.1, 0.9-0.05*i, f"{benchmark} MSE: {sigmoid_mse:.2e}", transform=ax.transAxes)
+    print("min score", benchmark, base_llm_benchmark_eval[benchmark].min())
+    
+ax.legend()
