@@ -14,7 +14,11 @@ class AlgprogLogFlopPredictor(ObsScalingLawPredictor):
     @override
     @staticmethod
     def necessary_benchmarks() -> list[str]:
-        return ["release_date", "log10 FLOPs_opt_Besiroglu (1E21)", "family_idx"]
+        return [
+            "release_date", 
+            "log10 FLOPs_opt_Besiroglu (1E21)",
+            "family_idx"
+        ]
 
     def __init__(
         self,
@@ -29,11 +33,7 @@ class AlgprogLogFlopPredictor(ObsScalingLawPredictor):
         )
 
         # check that required benchmarks are there
-        assert benchmarks[:3] == [
-            "release_date",
-            "log10 FLOPs_opt_Besiroglu (1E21)",
-            "family_idx",
-        ]
+        assert benchmarks[:len(self.necessary_benchmarks())] == self.necessary_benchmarks()
         # we need at least one other benchmark
         assert len(benchmarks) > 3
         self.benchmarks = benchmarks
@@ -84,41 +84,6 @@ class AlgprogLogFlopPredictor(ObsScalingLawPredictor):
         return (self.m_c * C_test + self.b_c) + (self.m_p * D_test + self.b_p)
 
 
-
-    # @override
-    # def fit(self):
-    #     self.logit_pc1_predictor.fit()
-
-    #     S_p = self.logit_pc1_predictor.predict_capability_scores_from_model_scores(
-    #         self.logit_pc1_predictor.train_model_scores
-    #     )
-        
-    #     # fit a linear regression going from C to S_noprog
-    #     compute = self.C.detach().cpu().numpy()
-    #     capability_at_epoch = S_p.detach().cpu().numpy()
-    #     m_c, b_c = np.polyfit(compute, capability_at_epoch, 1)
-    #     self.m_c.data = torch.tensor(m_c, dtype=torch.float32)
-    #     self.b_c.data = torch.tensor(b_c, dtype=torch.float32)
-
-
-    # @override
-    # def fit(self):
-    #     self.logit_pc1_predictor.fit()
-
-    #     S_p = self.logit_pc1_predictor.predict_capability_scores_from_model_scores(
-    #         self.logit_pc1_predictor.train_model_scores
-    #     )
-        
-    #     # fit a linear regression going from C to S_noprog
-    #     compute = self.C.detach().cpu().numpy()
-    #     date = self.D.detach().cpu().numpy()
-    #     capability_at_epoch = S_p.detach().cpu().numpy()
-    #     m_c, m_p, b_c = np.linalg.lstsq(np.vstack([compute, date, np.ones(len(S_p))]).T, capability_at_epoch)[0]
-    #     self.m_c.data = torch.tensor(m_c, dtype=torch.float32)
-    #     self.m_p.data = torch.tensor(m_p, dtype=torch.float32)
-    #     self.b_c.data = torch.tensor(b_c, dtype=torch.float32)
-
-
     @override
     def fit(self):
         self.logit_pc1_predictor.fit()
@@ -134,7 +99,6 @@ class AlgprogLogFlopPredictor(ObsScalingLawPredictor):
             family_mask = self.F == family
             
             # discard families with only one model
-            print(family)
             if family_mask.sum() <= 1:
                 continue
             
