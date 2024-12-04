@@ -7,11 +7,13 @@ import pandas as pd
 import numpy as np
 import numpy.typing as npt
 import torch
+import torch._dynamo.cache_size
 import torch.nn.functional as F
 from dataclasses import dataclass
 import matplotlib.pyplot as plt
 import matplotlib.axes
 from tqdm import tqdm
+import seaborn as sns
 
 from util_algprog_logflop_predictor import AlgprogLogFlopPredictor
 from util_direct_elo_predictor import DirectEloPredictor
@@ -27,6 +29,7 @@ from util_linear_obs_scaling_law_predictor import LinearPC1Predictor
 from util_logit_obs_scaling_law_predictor import LogitPC1Predictor
 
 torch.set_num_threads(1)
+torch._dynamo.cache_size.config.cache_size_limit = 1e9
 
 
 # Define the Chinchilla loss function parameter set
@@ -79,12 +82,8 @@ def augment_df_opt_flops(
     d_opt = np.array(d_opt)
     df["N_opt"] = n_opt / 1e9
     df["D_opt"] = d_opt / 1e12
-    df["FLOP_opt"] = (
-        6 * df["N_opt"] * df["D_opt"]
-    )
-    df["log10 FLOP_opt"] = np.log10(
-        df["FLOP_opt"]
-    )
+    df["FLOP_opt"] = 6 * df["N_opt"] * df["D_opt"]
+    df["log10 FLOP_opt"] = np.log10(df["FLOP_opt"])
 
 
 base_llm_benchmark_eval = pd.read_csv("./data_models/meta/base_llm_benchmark_eval.csv")
@@ -330,6 +329,8 @@ class BacktestDataPoint[T: ObsScalingLawPredictor]:
 class BacktestData:
     splitter: BacktestSplitter
     model_class: Type[ObsScalingLawPredictor]
+    benchmarks: list[str]
+    splits: list[str]
     results: npt.NDArray[np.object_]
 
 
@@ -362,6 +363,8 @@ def backtest_models(
     data = BacktestData(
         splitter=splitter,
         model_class=ModelCls,
+        benchmarks=dataframe_benchmarks,
+        splits=[f"split_{i}" for i in range(len(train_test_splits))],
         results=np.empty(
             (len(train_test_splits), len(dataframe_benchmarks)), dtype=np.object_
         ),
@@ -527,6 +530,110 @@ def plot_comparison(backtests: list[BacktestData], expand=False):
     fig.tight_layout()
     plt.show()
 
+
+def plot_errmatrix_comparison(
+    backtests: list[BacktestData],
+):
+    assert len(backtests) > 0
+    methods = [b.model_class.__name__.replace("Predictor", "") for b in backtests]
+    # create 3 graphs for each split in [test, train]:
+    # 1. Aggregate over benchmarks
+    # 2. Aggregate over splits
+    # 3. Aggregate over both
+    fig, ax = plt.subplots(2, 3, figsize=(30*0.7, 20*0.7))
+
+    # create 3d matrix of errors
+    train_errs = np.zeros(
+        (
+            # methods
+            len(backtests), 
+            # splits
+            len(backtests[0].splits), 
+            # benchmarks
+            len(backtests[0].benchmarks))
+    )
+    test_errs = np.zeros_like(train_errs) # same shape as err_train
+    
+    for i, b in enumerate(backtests):
+        train_err, test_err = compute_test_train_error(b.results)
+        train_errs[i] = train_err
+        test_errs[i] = test_err        
+
+    train_vmax = np.max(np.sqrt(train_errs)).item()
+    test_vmax = np.max(np.sqrt(test_errs)).item()
+
+    # aggregate over splits
+    sns.heatmap(
+        np.sqrt(train_errs.mean(axis=1).T),
+        ax=ax[0, 0],
+        yticklabels=backtests[0].benchmarks,
+        xticklabels=methods,
+        annot=True,
+        vmin=0,
+        vmax=train_vmax
+    )
+    sns.heatmap(
+        np.sqrt(test_errs.mean(axis=1).T),
+        ax=ax[1, 0],
+        yticklabels=backtests[0].benchmarks,
+        xticklabels=methods,
+        annot=True,
+        vmin=0,
+        vmax=test_vmax
+    )
+
+    # aggregate over benchmarks
+    sns.heatmap(
+        np.sqrt(train_errs.mean(axis=2).T),
+        ax=ax[0, 1],
+        yticklabels=backtests[0].splits,
+        xticklabels=methods,
+        annot=True,
+        vmin=0,
+        vmax=train_vmax
+    )
+    sns.heatmap(
+        np.sqrt(test_errs.mean(axis=2).T),
+        ax=ax[1, 1],
+        yticklabels=backtests[0].splits,
+        xticklabels=methods,
+        annot=True,
+        vmin=0,
+        vmax=test_vmax
+    )
+
+    # aggregate over methods
+    sns.heatmap(
+        np.sqrt(train_errs.mean(axis=0).T),
+        ax=ax[0, 2],
+        yticklabels=backtests[0].benchmarks,
+        xticklabels=backtests[0].splits,
+        annot=True,
+        vmin=0,
+        vmax=train_vmax
+    )
+    sns.heatmap(
+        np.sqrt(test_errs.mean(axis=0).T),
+        ax=ax[1, 2],
+        yticklabels=backtests[0].benchmarks,
+        xticklabels=backtests[0].splits,
+        vmin=0,
+        vmax=test_vmax,
+        annot=True
+    )
+    
+    
+    # set column titles
+    ax[0, 0].set_title("Predictor perf on Benchmark", size='xx-large')
+    ax[0, 1].set_title("Predictor perf on Split", size='xx-large')
+    ax[0, 2].set_title("Overall perf on (Split, Benchmark)", size='xx-large')
+
+    # set row titles
+    ax[0, 0].set_ylabel("Train Set", size='xx-large')
+    ax[1, 0].set_ylabel("Test Set", size='xx-large')
+
+    fig.tight_layout()
+    plt.show()
 
 def plot_all_loss_curves(data: BacktestData):
     n_split, n_bench = data.results.shape
@@ -852,7 +959,7 @@ def plot_all_algprog_flop_fits(
 ewbs = ExpandingWindowBacktestSplitter(
     min_train_size=10,
     test_size=10,
-    increment=5,
+    increment=3,
     key="log10 FLOP_opt",
 )
 
@@ -935,6 +1042,10 @@ ewbs_elo_train_err, ewbs_elo_test_err = compute_test_train_error(ewbs_elo_data.r
 ######
 # Compute the mean error of the linear and logit models
 ######
+
+plot_errmatrix_comparison([ewbs_lin_data, ewbs_logit_data])
+
+# %%
 
 plot_comparison([ewbs_lin_data, ewbs_logit_data])
 
@@ -1137,4 +1248,15 @@ plot_comparison(
         ewbs_elo_data,
     ],
     expand=False,
+)
+
+# %%
+plot_errmatrix_comparison(
+    [
+        ewbs_lin_data,
+        ewbs_logit_data,
+        ewbs_algprog_flop_data,
+        ewbs_flop_data,
+        ewbs_elo_data,
+    ]
 )
