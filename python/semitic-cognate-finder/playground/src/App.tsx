@@ -32,11 +32,18 @@ const TRANSLITERATION: Record<string, string> = {
   'u': '\u{10918}', // TWENTY
   'o': '\u{10919}', // ONE HUNDRED
   // Combining diacritics
+  '0': '\u0323', // COMBINING DOT BELOW
   '1': '\u0307', // COMBINING DOT ABOVE
   '2': '\u0308', // COMBINING DIAERESIS
   '3': '\u1AB4', // COMBINING TRIPLE DOT
-  '4': '\u0304', // COMBINING MACRON
-  '6': '\u0323', // COMBINING DOT BELOW
+  '4': '\u064E', // ARABIC FATHA
+  '5': '\u0650', // ARABIC KASRA
+  '6': '\u064F', // ARABIC DAMMA
+  '7': '\u05B7', // HEBREW PATACH
+  '8': '\u05B4', // HEBREW HIRIQ
+  '9': '\u05BB', // HEBREW QUBUTS
+  '|': '\u{1091F}', // PHOENICIAN WORD SEPARATOR
+  '-': '\u0304', // COMBINING MACRON
 };
 
 function transliterate(input: string): string {
@@ -174,11 +181,18 @@ o → 𐤙 HUNDRED`}</pre>
           </div>
           <div className="col-md-3">
             <h6>Diacritics</h6>
-            <pre className="mb-0">{`1 → ◌̇  DOT ABOVE
+            <pre className="mb-0">{`0 → ◌̣  DOT BELOW
+1 → ◌̇  DOT ABOVE
 2 → ◌̈  DIAERESIS
 3 → ◌᪴  TRIPLE DOT
-4 → ◌̄  MACRON
-6 → ◌̣  DOT BELOW`}</pre>
+- → ◌̄  MACRON
+4 → ◌َ  FATHA
+5 → ◌ِ  KASRA
+6 → ◌ُ  DAMMA
+7 → ◌ַ  PATACH
+8 → ◌ִ  HIRIQ
+9 → ◌ֻ  QUBUTS
+| → 𐤟  WORD SEP`}</pre>
           </div>
         </div>
       </details>
