@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Build per-sense embeddings for Arabic and Hebrew words using NV-Embed-v2.
+Build per-sense embeddings for Arabic and Hebrew words using Qwen
 
 For each sense of each Arabic/Hebrew word in the Wiktionary dump, creates an
 embedding of the string: "pos | word | gloss1, gloss2, ..."
@@ -21,9 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import orjson
-import torch
-import torch.nn.functional as F
-from transformers import AutoModel
+from sentence_transformers import SentenceTransformer
 
 DATA_DIR = Path("data")
 ALL_WORDS_FILE = DATA_DIR / "kaikki.org-dictionary-all-words.jsonl"
@@ -36,7 +34,7 @@ HEBREW_DIACRITICS = re.compile(r"[\u0591-\u05BD\u05BF-\u05C7]")
 _AR = b'"ar"'
 _HE = b'"he"'
 
-BATCH_SIZE = 64
+BATCH_SIZE = 1024
 
 
 def normalize_arabic(text: str) -> str:
@@ -158,7 +156,7 @@ def build_embedding_texts(records):
         for norm, senses in lang_records.items():
             for s in senses:
                 # e.g. "noun | تمساح | crocodile, alligator"
-                texts[s["idx"]] = f"{s['pos']} | {s['display']} | {s['gloss']}"
+                texts[s["idx"]] = f"{s['gloss']}"
     return texts
 
 
@@ -169,10 +167,8 @@ def embed_texts(model, texts, batch_size=BATCH_SIZE):
 
     for i in range(0, total, batch_size):
         batch = texts[i:i + batch_size]
-        with torch.no_grad():
-            emb = model.encode(batch, instruction="", max_length=4096)
-            emb = F.normalize(emb, p=2, dim=1)
-        all_embeddings.append(emb.cpu().float().numpy())
+        emb = model.encode(batch, normalize_embeddings=True)
+        all_embeddings.append(emb.astype(np.float32))
 
         done = min(i + batch_size, total)
         print(f"  embedded {done}/{total} senses", file=sys.stderr)
@@ -197,9 +193,9 @@ def main():
     print("Building embedding texts …")
     texts = build_embedding_texts(records)
 
-    print("Loading NV-Embed-v2 model …")
+    print("Loading model …")
     t0 = time.monotonic()
-    model = AutoModel.from_pretrained("nvidia/NV-Embed-v2", trust_remote_code=True)
+    model = SentenceTransformer("Qwen/Qwen3-Embedding-0.6B")
     print(f"  loaded in {time.monotonic() - t0:.1f}s")
 
     print("Embedding senses …")

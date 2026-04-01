@@ -14,6 +14,7 @@ Three matching layers:
 
 import csv
 import os
+from urllib.parse import quote
 import re
 import sys
 import time
@@ -21,12 +22,17 @@ from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
+import numpy as np
 import orjson
+
+from phonetics import reconstruct_ancestor, construct_pansemitic_form
 
 DATA_DIR = Path("data")
 ALL_WORDS_FILE = DATA_DIR / "kaikki.org-dictionary-all-words.jsonl"
 OUTPUT_FILE = Path("cognates2.json")
 CSV_FILE = Path("cognates2.csv")
+SENSES_FILE = Path("senses.json")
+EMBEDDINGS_FILE = Path("embeddings.npy")
 FALSE_POSITIVES_FILE = Path("false-positives.txt")
 
 ARABIC_DIACRITICS = re.compile(r"[\u064B-\u065F\u0670\u0640]")
@@ -378,9 +384,21 @@ def main():
 
     # Collect all cognate pairs from the three layers into a unified dict
     # Key: (ar_norm, he_norm) → {layers, shared_roots, shared_sources}
+    _JUNK = {"", "-", "?"}
     pair_data = {}
 
+    def _is_root_or_single(word):
+        """Roots have 2+ hyphens (regular or maqaf), single letters have 1 grapheme."""
+        if len(word) <= 1:
+            return True
+        hyphens = word.count("-") + word.count("\u05be")
+        return hyphens >= 2
+
     def _ensure_pair(ar_n, he_n):
+        if ar_n in _JUNK or he_n in _JUNK:
+            return None
+        if _is_root_or_single(ar_n) or _is_root_or_single(he_n):
+            return None
         key = (ar_n, he_n)
         if key not in pair_data:
             pair_data[key] = {"layers": [], "roots": [], "sources": []}
@@ -399,7 +417,7 @@ def main():
                 for hf in he_forms:
                     if hf in ar2he_cog.get(af, set()):
                         d = _ensure_pair(ar_norm, he_norm)
-                        if "direct_cognate_ar→he" not in d["layers"]:
+                        if d and "direct_cognate_ar→he" not in d["layers"]:
                             d["layers"].append("direct_cognate_ar→he")
                         break
                 else:
@@ -412,7 +430,7 @@ def main():
             if (ar_norm, he_norm) in false_pos:
                 continue
             d = _ensure_pair(ar_norm, he_norm)
-            if "direct_cognate_he→ar" not in d["layers"]:
+            if d and "direct_cognate_he→ar" not in d["layers"]:
                 d["layers"].append("direct_cognate_he→ar")
 
     # Layer 2: Shared Proto-Semitic root
@@ -433,6 +451,8 @@ def main():
                 if (ar_norm, he_norm) in false_pos:
                     continue
                 d = _ensure_pair(ar_norm, he_norm)
+                if not d:
+                    continue
                 if "shared_proto_semitic_root" not in d["layers"]:
                     d["layers"].append("shared_proto_semitic_root")
                 if root not in d["roots"]:
@@ -456,6 +476,8 @@ def main():
                 if (ar_norm, he_norm) in false_pos:
                     continue
                 d = _ensure_pair(ar_norm, he_norm)
+                if not d:
+                    continue
                 if "shared_borrowing_source" not in d["layers"]:
                     d["layers"].append("shared_borrowing_source")
                 src_str = f"{source[0]}:{source[1]}"
@@ -466,23 +488,76 @@ def main():
     print(f"\n  {len(pair_data)} cognate pairs found")
     print(f"  ⏱ {match_elapsed:.1f}s")
 
+    # ── Load sense embeddings ───────────────────────────────────
+    print("\nLoading sense embeddings …")
+    with open(SENSES_FILE, "rb") as f:
+        senses_data = orjson.loads(f.read())
+    embeddings = np.load(EMBEDDINGS_FILE)
+    print(f"  {embeddings.shape[0]} senses, dim={embeddings.shape[1]}")
+
+    def _best_sense_pair(ar_n, he_n):
+        """Find the (ar_sense, he_sense) pair with highest dot product."""
+        ar_senses = senses_data.get("ar", {}).get(ar_n, [])
+        he_senses = senses_data.get("he", {}).get(he_n, [])
+        if not ar_senses or not he_senses:
+            return None
+
+        ar_idxs = [s["idx"] for s in ar_senses]
+        he_idxs = [s["idx"] for s in he_senses]
+        ar_emb = embeddings[ar_idxs]  # (A, D)
+        he_emb = embeddings[he_idxs]  # (H, D)
+        dots = ar_emb @ he_emb.T      # (A, H)
+
+        best = np.unravel_index(dots.argmax(), dots.shape)
+        return {
+            "arabic_sense": ar_senses[best[0]]["gloss"],
+            "arabic_pos": ar_senses[best[0]]["pos"],
+            "hebrew_sense": he_senses[best[1]]["gloss"],
+            "hebrew_pos": he_senses[best[1]]["pos"],
+            "similarity": round(float(dots[best]), 4),
+        }
+
     # ── Build output ─────────────────────────────────────────────
     print(f"\nWriting {OUTPUT_FILE} …")
+    _WIKT = "https://en.wiktionary.org/wiki/"
+    ar_senses_keys = set(senses_data.get("ar", {}).keys())
+    he_senses_keys = set(senses_data.get("he", {}).keys())
+    skipped = 0
     results = []
     for (ar_norm, he_norm), data in sorted(pair_data.items()):
+        if ar_norm not in ar_senses_keys or he_norm not in he_senses_keys:
+            skipped += 1
+            continue
+        ar_word = ar_disp.get(ar_norm, ar_norm)
+        he_word = he_disp.get(he_norm, he_norm)
         entry = {
-            "arabic": ar_disp.get(ar_norm, ar_norm),
+            "arabic": ar_word,
             "arabic_roman": ar_roman.get(ar_norm, ""),
             "arabic_glosses": sorted(ar_glosses.get(ar_norm, set())),
-            "hebrew": he_disp.get(he_norm, he_norm),
+            "arabic_wiktionary": _WIKT + quote(ar_word) + "#Arabic",
+            "hebrew": he_word,
             "hebrew_roman": he_roman.get(he_norm, ""),
             "hebrew_glosses": sorted(he_glosses.get(he_norm, set())),
+            "hebrew_wiktionary": _WIKT + quote(he_word) + "#Hebrew",
             "match_layers": data["layers"],
         }
         if data["roots"]:
             entry["shared_proto_semitic_roots"] = sorted(data["roots"])
         if data["sources"]:
             entry["shared_borrowing_sources"] = sorted(data["sources"])
+        best = _best_sense_pair(ar_norm, he_norm)
+        if best:
+            entry["best_sense_match"] = best
+        ancestor = reconstruct_ancestor(
+            entry["arabic_roman"], entry["hebrew_roman"],
+            shared_roots=data["roots"] or None,
+            shared_sources=data["sources"] or None,
+        )
+        if ancestor:
+            entry["ancestor"] = ancestor
+            pansemitic = construct_pansemitic_form(ancestor)
+            if pansemitic:
+                entry["pansemitic_form"] = pansemitic
         results.append(entry)
 
     with open(OUTPUT_FILE, "wb") as f:
@@ -502,7 +577,7 @@ def main():
             ])
 
     print(f"\nDone in {time.monotonic() - t_total:.1f}s total.")
-    print(f"  {len(results)} cognate pairs written")
+    print(f"  {len(results)} cognate pairs written ({skipped} skipped, no senses)")
 
 
 if __name__ == "__main__":
