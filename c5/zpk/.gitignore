@@ -1,0 +1,7 @@
+build/
+out/
+compile_commands.json
+.claude/
+zpkpkgs/
+zpkroot/
+zpkrepo/

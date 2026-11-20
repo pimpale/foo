@@ -1,0 +1,17 @@
+{
+    "files.associations": {
+        "*.c5": "plaintext",
+        "*.h5": "plaintext"
+    },
+    "C_Cpp.intelliSenseEngine": "disabled",
+    "clangd.path": "/usr/bin/clangd",
+    "clangd.arguments": ["--clang-tidy", "--background-index"],
+    "makefile.configureOnOpen": false,
+    "[c]": {
+        "editor.defaultFormatter": "llvm-vs-code-extensions.vscode-clangd",
+        "editor.detectIndentation": false,
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.rulers": [100]
+    }
+}
