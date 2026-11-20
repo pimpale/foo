@@ -1,0 +1,55 @@
+#ifndef vec_h_INCLUDED
+#define vec_h_INCLUDED
+
+#include <stddef.h>
+
+typedef enum VecError {
+  VEC_ERR_OK = 0,
+  VEC_ERR_OUT_OF_MEMORY,
+} VecError;
+
+forall<type T>
+struct Vec {
+  T *pData;
+  size_t cap;
+  size_t len;
+};
+
+mono forall<type T>
+VecError vec_init(Vec<T> *vec);
+
+mono forall<type T>
+VecError vec_init_cap(Vec<T> *vec, size_t cap);
+
+mono forall<type T>
+void vec_delete(Vec<T> *vec);
+
+mono forall<type T>
+VecError vec_push(Vec<T> *vec, const T *src);
+
+mono forall<type T>
+VecError vec_pushv(Vec<T> *vec, const T *src, size_t n);
+
+mono forall<type T>
+VecError vec_append(Vec<T> *vec, const Vec<T> *src);
+
+mono forall<type T>
+void vec_pop(Vec<T> *vec, T *dest);
+
+mono forall<type T>
+void vec_get(const Vec<T> *vec, size_t i, T *dest);
+
+mono forall<type T>
+T *vec_at(const Vec<T> *vec, size_t i);
+
+// swaps i with the last element and then pops, deleting the data
+mono forall<type T>
+void vec_swap_and_pop(Vec<T> *vec, size_t i);
+
+mono forall<type T>
+void vec_clear(Vec<T> *vec);
+
+mono forall<type T>
+size_t vec_len(const Vec<T> *vec);
+
+#endif // vec_h_INCLUDED
