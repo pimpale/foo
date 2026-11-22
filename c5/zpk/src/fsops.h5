@@ -1,12 +1,10 @@
-#ifndef fsops_h_INCLUDED
-#define fsops_h_INCLUDED
+#pragma once
 
 #include "error.h"
 #include "index.h"
-#include "instances/slice_uint8_t.h"
 #include "instances/vec_fsop.h"
 #include "instances/vec_mz_zip_archive_ptr.h"
-#include "instances/vec_slice_uint8_t.h"
+#include <c5vec/vec.h5>
 
 void fsops_emit_mkdir(
   // for logging only
@@ -95,6 +93,7 @@ ErrVal fsops_emit_rm_rf(
   FileIndex *index
 );
 
+forall<constness C>
 ErrVal fsops_emit_install_package(
   // install can be called as either a "fix", or "install" operation
   const char *op,
@@ -112,11 +111,12 @@ ErrVal fsops_emit_install_package(
   // where to install
   slice_uint8_t sysroot,
   // protected paths
-  vec_slice_uint8_t *protected_paths,
+  Vec<slice<C, uint8_t>> *protected_paths,
   // refuse to proceed if a duplicate exists
   bool flag_duplicate
 );
 
+forall<constness C>
 ErrVal fsops_emit_uninstall_package(
   const char *op,
   // the package
@@ -130,7 +130,7 @@ ErrVal fsops_emit_uninstall_package(
   // where to uninstall
   slice_uint8_t sysroot,
   // protected paths
-  vec_slice_uint8_t *protected_paths
+  Vec<slice<C, uint8_t>> *protected_paths
 );
 
 void execute_fsops(
@@ -139,5 +139,3 @@ void execute_fsops(
   // don't actually change fs
   const bool dry_run
 );
-
-#endif // fsops_h_INCLUDED

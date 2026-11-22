@@ -1,0 +1,26 @@
+#pragma once
+
+#include "error.h"
+#include "instances/llrb_char_ptr_resolvedpackage.h"
+#include <c5vec/vec.h5>
+
+bool version_is_greater(slice<const, uint8_t> a, slice<const, uint8_t> b);
+
+ErrVal resolve_package_paths_installed(
+    llrb_char_ptr_resolvedpackage *resolved_packages,
+    slice<const, uint8_t> installed_directory,
+    Vec<char*> *packages,
+    bool none_is_all
+);
+
+forall<constness C, constness D>
+ErrVal resolve_and_fetch_package_paths_repositories(
+    llrb_char_ptr_resolvedpackage *resolved_packages,
+    Vec<slice<C, uint8_t>> *repositories,
+    Vec<char*> *packages,
+    slice<const, uint8_t> cache_directory,
+    bool none_is_all,
+    bool download,
+    Vec<slice<D, uint8_t>> *cacert_paths,
+    bool strict_ssl
+);

@@ -5,9 +5,9 @@
 #include "uri.h"
 
 typedef struct {
-    slice_uint8_t entry;
-    slice_uint8_t name;
-    slice_uint8_t version;
+    _Slice<const, uint8_t> entry;
+    _Slice<const, uint8_t> name;
+    _Slice<const, uint8_t> version;
 } parsed_package_t;
 
 typedef struct {
