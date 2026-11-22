@@ -82,7 +82,8 @@ static const br_x509_pkey *insecure_get_pkey(const br_x509_class *const *ctx, un
     return NULL;
   }
 
-  const br_x509_pkey *out = br_x509_decoder_get_pkey(&xc->decoder);
+  const br_x509_decoder_context *t = &xc->decoder;
+  const br_x509_pkey *out = br_x509_decoder_get_pkey((br_x509_decoder_context*)t);
   if(out != NULL && usages != NULL) {
     *usages = BR_KEYTYPE_SIGN | BR_KEYTYPE_KEYX;
   }

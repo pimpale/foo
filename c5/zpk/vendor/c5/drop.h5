@@ -1,0 +1,14 @@
+#pragma once
+
+forall<type T>
+exists<constness C, type E>
+struct Drop {
+  C E* env;
+  void (*drop)(T* val, C E* env);
+};
+
+forall<type T>
+void drop(T* val, implicit const Drop<T>* drop_vt) {
+  {auto drop_env, auto drop_fn } = *drop_vt;
+  drop_fn(val, drop_env);
+}

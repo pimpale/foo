@@ -14,7 +14,8 @@
 #include "instances/vec_char_ptr.h"
 #include "oscompatlayer.h"
 #include "pathutils.h"
-#include "repository.h"
+#include "repository.h5"
+#include "csu.h"
 
 // free a claims tree including its path keys
 void fileclaims_delete(llrb_char_ptr_fileclaim *claims) {
@@ -299,7 +300,7 @@ ErrVal fileindex_build(FileIndex *fileindex, slice_uint8_t sysroot, slice_uint8_
   llrb_char_ptr_resolvedpackage_new(&installed_packages);
   defer llrb_char_ptr_resolvedpackage_delete_and_freeowned(&installed_packages);
 
-  if (resolve_package_paths_installed(&installed_packages, pkgs_path, NULL, true) != ERR_OK) {
+  if (resolve_package_paths_installed(&installed_packages, usc(pkgs_path), NULL, true) != ERR_OK) {
     return ERR_UNKNOWN;
   }
 
@@ -320,8 +321,8 @@ ErrVal fileindex_build(FileIndex *fileindex, slice_uint8_t sysroot, slice_uint8_
       continue;
     }
     llrb_char_ptr_fileclaim claims;
-    fileclaims_collect(&zip, "index", rp.package.name, sysroot, &claims);
-    merge_claims_into_index(fileindex, rp.package.name, &claims, false);
+    fileclaims_collect(&zip, "index", csu(rp.package.name), sysroot, &claims);
+    merge_claims_into_index(fileindex, csu(rp.package.name), &claims, false);
     fileclaims_delete(&claims);
   }
   return ERR_OK;

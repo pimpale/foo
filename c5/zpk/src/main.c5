@@ -2,37 +2,38 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "configuration.h"
+#include "configuration.h5"
 #include "error.h"
-#include "fsops.h"
+#include "fsops.h5"
 #include "index.h"
 #include "instances/llrb_char_ptr_fileclaim.h"
 #include "instances/llrb_char_ptr_resolvedpackage.h"
 #include "instances/llrb_path_indexdata.h"
 #include "instances/llrbset_char_ptr.h"
 #include "instances/slice_uint8_t.h"
-#include "instances/vec_char_ptr.h"
 #include "instances/vec_fsop.h"
 #include "instances/vec_mz_zip_archive_ptr.h"
 #include "oscompatlayer.h"
 #include "pathutils.h"
-#include "repository.h"
+#include "repository.h5"
 #include "resolvedpackage.h"
+#include <c5vec/vec.h5>
+#include "csu.h"
 
-static int do_fetch(ZpkConfiguration *conf, vec_char_ptr *targets, char *path) {
-  LOG_ERROR_ARGS(ERR_LEVEL_INFO, cn"fetching %zu targets to %s", vec_char_ptr_len(targets), path);
+static int do_fetch(ZpkConfiguration *conf, Vec<char*> *targets, char *path) {
+  LOG_ERROR_ARGS(ERR_LEVEL_INFO, cn"fetching %zu targets to %s", vec_len(targets), path);
   (void)conf;
   (void)targets;
   (void)path;
   return 0;
 }
 
-static int do_add(ZpkConfiguration *conf, vec_char_ptr *packages) {
+static int do_add(ZpkConfiguration *conf, Vec<char*> *packages) {
   LOG_ERROR_ARGS(
     ERR_LEVEL_INFO,
     cn"installing %zu targets to %.*s",
-    vec_char_ptr_len(packages),
-    (int)conf->sysroot.len,
+    vec_len(packages),
+    (int)conf->sysroot.length,
     conf->sysroot.data
   );
   // resolve and download packages to install
@@ -57,8 +58,9 @@ static int do_add(ZpkConfiguration *conf, vec_char_ptr *packages) {
   }
 
   // build index
+
   FileIndex index;
-  fileindex_build(&index, conf->sysroot, conf->installed_pkgs_path);
+  fileindex_build(&index, csu(conf->sysroot), csu(conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   // contains the fsops of the actual write operation
@@ -73,7 +75,7 @@ static int do_add(ZpkConfiguration *conf, vec_char_ptr *packages) {
   fsops_emit_mkdir_p(
     cn"install",
     slice_uint8_t_from_str(cn"(all packages)"),
-    slice_uint8_t_to_allocated_str(conf->sysroot),
+    slice_uint8_t_to_allocated_str(csu(conf->sysroot)),
     &fsops,
     &index
   );
@@ -88,19 +90,19 @@ static int do_add(ZpkConfiguration *conf, vec_char_ptr *packages) {
     // journal intent by moving the thing first. Then we can patch it up. if
     // there's a crash.
     char *dest = joinpath_slice_str(
-      conf->installed_pkgs_path,
+      csu(conf->installed_pkgs_path),
       slice_uint8_t_from_str(basename_m(rp.local_path))
     );
-    fsops_emit_mv(cn"install", rp.package.name, strdup(rp.local_path), dest, &fsops, &index);
+    fsops_emit_mv(cn"install", csu(rp.package.name), strdup(rp.local_path), dest, &fsops, &index);
 
     ErrVal err = fsops_emit_install_package(
       cn"install",
-      rp.package.name,
+      csu(rp.package.name),
       &fsops,
       &zips,
       &index,
       rp.local_path,
-      conf->sysroot,
+      csu(conf->sysroot),
       &conf->protected_paths,
       true
     );
@@ -117,12 +119,12 @@ static int do_add(ZpkConfiguration *conf, vec_char_ptr *packages) {
   return 0;
 }
 
-static int do_del(ZpkConfiguration *conf, vec_char_ptr *packages) {
+static int do_del(ZpkConfiguration *conf, Vec<char*> *packages) {
   LOG_ERROR_ARGS(
     ERR_LEVEL_INFO,
     cn"removing %zu targets from %.*s",
-    vec_char_ptr_len(packages),
-    (int)conf->sysroot.len,
+    vec_len(packages),
+    (int)conf->sysroot.length,
     conf->sysroot.data
   );
 
@@ -140,7 +142,7 @@ static int do_del(ZpkConfiguration *conf, vec_char_ptr *packages) {
 
   // build index
   FileIndex index;
-  fileindex_build(&index, conf->sysroot, conf->installed_pkgs_path);
+  fileindex_build(&index, csu(conf->sysroot), csu(conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   // contains the fsops of the actual write operation
@@ -160,11 +162,11 @@ static int do_del(ZpkConfiguration *conf, vec_char_ptr *packages) {
   while (llrb_char_ptr_resolvedpackage_iter_next(&iter, NULL, &rp)) {
     ErrVal err = fsops_emit_uninstall_package(
       cn"uninstall",
-      rp.package.name,
+      csu(rp.package.name),
       &fsops,
       &index,
       rp.local_path,
-      conf->sysroot,
+      csu(conf->sysroot),
       &conf->protected_paths
     );
     if (err != ERR_OK) {
@@ -174,8 +176,8 @@ static int do_del(ZpkConfiguration *conf, vec_char_ptr *packages) {
 
     // if good to proceed remove the file from installed
     char *dest =
-      joinpath_slice_str(conf->cached_pkgs_path, slice_uint8_t_from_str(basename_m(rp.local_path)));
-    fsops_emit_mv(cn"uninstall", rp.package.name, strdup(rp.local_path), dest, &fsops, &index);
+      joinpath_slice_str(csu(conf->cached_pkgs_path), slice_uint8_t_from_str(basename_m(rp.local_path)));
+    fsops_emit_mv(cn"uninstall", csu(rp.package.name), strdup(rp.local_path), dest, &fsops, &index);
   }
   if (!should_proceed) {
     return 1;
@@ -185,14 +187,14 @@ static int do_del(ZpkConfiguration *conf, vec_char_ptr *packages) {
   return 0;
 }
 
-static int do_upgrade(ZpkConfiguration *conf, vec_char_ptr *targets) {
+static int do_upgrade(ZpkConfiguration *conf, Vec<char*> *targets) {
   (void)conf;
   (void)targets;
   return 0;
 }
 
 // reinstall packages whose files are missing or corrupt
-static int do_fix(ZpkConfiguration *conf, vec_char_ptr *packages) {
+static int do_fix(ZpkConfiguration *conf, Vec<char*> *packages) {
   // resolve packages to install
   llrb_char_ptr_resolvedpackage resolved_packages;
   llrb_char_ptr_resolvedpackage_new(&resolved_packages);
@@ -207,7 +209,7 @@ static int do_fix(ZpkConfiguration *conf, vec_char_ptr *packages) {
 
   // build index
   FileIndex index;
-  fileindex_build(&index, conf->sysroot, conf->installed_pkgs_path);
+  fileindex_build(&index, csu(conf->sysroot), csu(conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   // create the fsops vec and the zips vec
@@ -222,7 +224,7 @@ static int do_fix(ZpkConfiguration *conf, vec_char_ptr *packages) {
   fsops_emit_mkdir_p(
     cn"prepare",
     slice_uint8_t_from_str(cn"(all packages)"),
-    slice_uint8_t_to_allocated_str(conf->sysroot),
+    slice_uint8_t_to_allocated_str(csu(conf->sysroot)),
     &fsops,
     &index
   );
@@ -235,12 +237,12 @@ static int do_fix(ZpkConfiguration *conf, vec_char_ptr *packages) {
   while (llrb_char_ptr_resolvedpackage_iter_next(&iter, NULL, &rp)) {
     ErrVal err = fsops_emit_install_package(
       cn"fix",
-      rp.package.name,
+      csu(rp.package.name),
       &fsops,
       &zips,
       &index,
       rp.local_path,
-      conf->sysroot,
+      csu(conf->sysroot),
       &conf->protected_paths,
       false
     );
@@ -356,7 +358,7 @@ static int do_list(
 static int do_owner(ZpkConfiguration *conf, char *path) {
   // build index
   FileIndex index;
-  fileindex_build(&index, conf->sysroot, conf->installed_pkgs_path);
+  fileindex_build(&index, csu(conf->sysroot), csu(conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   char *abspath = abspath_portable(path);

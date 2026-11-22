@@ -1,9 +1,10 @@
-#include "repository.h"
+#include "repository.h5"
 
 #include <asprintf/asprintf.h>
 #include <assert.h>
 #include <errno.h>
 #include <stddefer.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,28 +25,32 @@
 #include "tcpcompatlayer.h"
 #include "tcpcompatlayer_error.h"
 #include "uri.h"
+#include "csu.h"
 
-bool version_is_greater(slice_uint8_t a, slice_uint8_t b) {
-  return apk_version_compare(APK_BLOB_PTR_LEN(a.data, a.len), APK_BLOB_PTR_LEN(b.data, b.len))
+bool version_is_greater(_Slice<const, uint8_t> a, _Slice<const, uint8_t> b) {
+  return apk_version_compare(
+           APK_BLOB_PTR_LEN((char *)a.data, a.length),
+           APK_BLOB_PTR_LEN((char *)b.data, b.length)
+         )
     == APK_VERSION_GREATER;
 }
 
 // doesn't allocate
-static slice_uint8_t package_version_blob(slice_uint8_t entry) {
-  uint8_t *end = entry.data + entry.len;
-  for (uint8_t *vstart_m1 = end; vstart_m1 > entry.data; vstart_m1--) {
+static _Slice<const, uint8_t> package_version_blob(_Slice<const, uint8_t> entry) {
+  const uint8_t *end = entry.data + entry.length;
+  for (const uint8_t *vstart_m1 = end; vstart_m1 > entry.data; vstart_m1--) {
     if (*vstart_m1 != '-') {
       continue;
     }
-    uint8_t *vstart = vstart_m1 + 1;
-    apk_blob_t candidate_version = APK_BLOB_PTR_LEN(vstart, end - vstart);
+    const uint8_t *vstart = vstart_m1 + 1;
+    apk_blob_t candidate_version = APK_BLOB_PTR_LEN((char *)vstart, end - vstart);
 
     if (!apk_version_validate(candidate_version)) {
       continue;
     }
-    return (slice_uint8_t){.data = (uint8_t *)candidate_version.ptr, .len = candidate_version.len};
+    return {.data = (uint8_t *)candidate_version.ptr, .length = candidate_version.len};
   }
-  return (slice_uint8_t){};
+  return {};
 }
 
 // doesnt allocate
@@ -60,27 +65,27 @@ static bool package_data(
   size_t suflen = strlen(suffix);
 
   // get entry
-  parsed->entry = basename_slice(path);
+  parsed->entry = usc(basename_slice(path));
   if (parsed->entry.data == NULL) {
     return false;
   }
 
   // validate entry ends with suffix
-  if (parsed->entry.len < suflen) {
+  if (parsed->entry.length < suflen) {
     return false;
   }
-  if (memcmp(parsed->entry.data + (parsed->entry.len - suflen), suffix, suflen) != 0) {
+  if (memcmp(parsed->entry.data + (parsed->entry.length - suflen), suffix, suflen) != 0) {
     return false;
   }
-  slice_uint8_t suffixless = {.data = parsed->entry.data, .len = parsed->entry.len - suflen};
+  _Slice<const, uint8_t> suffixless = {.data = parsed->entry.data, .length = parsed->entry.length - suflen};
 
   parsed->version = package_version_blob(suffixless);
   if (parsed->version.data == NULL) {
     return false;
   }
-  parsed->name = (slice_uint8_t){
+  parsed->name = (_Slice<const, uint8_t>){
     .data = parsed->entry.data,
-    .len = parsed->entry.len - (1 + parsed->version.len + suflen)
+    .length = parsed->entry.length - (1 + parsed->version.length + suflen)
   };
   return true;
 }
@@ -99,20 +104,21 @@ typedef struct {
 } RepositoryCallbackData;
 
 // getting the newest package
+_Forall<constness C>
 static ErrVal resolve_newest_packages(
   llrb_char_ptr_resolvedpackage *resolved_packages,
   size_t n_repositories,
   RepositoryCallbackData repositories[],
-  vec_char_ptr *packages,
+  struct Vec<char*> *packages,
   bool none_is_all,
-  slice_uint8_t directory
+  _Slice<const, uint8_t> directory
 ) {
   size_t n_packages;
   if (packages == NULL) {
     n_packages = 0;
     assert(none_is_all);
   } else {
-    n_packages = vec_char_ptr_len(packages);
+    n_packages = vec_len(packages);
   }
   bool insert_all = none_is_all && (n_packages == 0);
 
@@ -150,7 +156,7 @@ static ErrVal resolve_newest_packages(
         continue;
       }
 
-      char *key = slice_uint8_t_to_allocated_str(br.package.name);
+      char *key = slice_uint8_t_to_allocated_str(csu(br.package.name));
 
       {
         ResolvedPackage *brp;
@@ -189,7 +195,7 @@ static ErrVal resolve_newest_packages(
       while (llrb_char_ptr_resolvedpackage_iter_next(&iter, &key, &rp)) {
         bool keep = false;
         for (size_t i = 0; i < n_packages; i++) {
-          char *package = *vec_char_ptr_at(packages, i);
+          char *package = *vec_at(packages, i);
           if (strcmp(key, package) == 0) {
             keep = true;
             break;
@@ -214,7 +220,7 @@ static ErrVal resolve_newest_packages(
     // if there exists a package in the package vector not present in the llrb,
     // raise an error
     for (size_t i = 0; i < n_packages; i++) {
-      char *package = *vec_char_ptr_at(packages, i);
+      char *package = *vec_at(packages, i);
       if (!llrb_char_ptr_resolvedpackage_get(resolved_packages, &package, NULL)) {
         LOG_ERROR_ARGS(
           ERR_LEVEL_ERROR,
@@ -236,14 +242,14 @@ static ErrVal resolve_newest_packages(
   char *key;
   ResolvedPackage *rp;
   while (llrb_char_ptr_resolvedpackage_iter_next_ref(&iter, &key, &rp)) {
-    rp->local_path = joinpath_slice_str(directory, rp->package.entry);
+    rp->local_path = joinpath_slice_str(csu(directory), csu(rp->package.entry));
   }
 
   return ERR_OK;
 }
 
-static void populate_file(RepositoryCallbackData *r, slice_uint8_t path) {
-  char *path_asciiz = slice_uint8_t_to_allocated_str(path);
+static void populate_file(RepositoryCallbackData *r, _Slice<const, uint8_t> path) {
+  char *path_asciiz = slice_uint8_t_to_allocated_str(csu(path));
   defer free(path_asciiz);
 
   vec_char_ptr entries;
@@ -262,7 +268,7 @@ static void populate_file(RepositoryCallbackData *r, slice_uint8_t path) {
   }
 
   // now iterate through and create the uris
-  slice_uint8_t file_uri_path = joinslice(slice_uint8_t_from_str("file:"), path);
+  slice_uint8_t file_uri_path = joinslice(slice_uint8_t_from_str("file:"), csu(path));
   defer free(file_uri_path.data);
   for (size_t i = 0; i < vec_char_ptr_len(&entries); i++) {
     slice_uint8_t output =
@@ -291,7 +297,7 @@ static void populate_repository(RepositoryCallbackData *r) {
 
   HttpProtocol protocol;
   if (slice_uint8_t_eq(repo_uri.scheme, slice_uint8_t_from_str("file:"))) {
-    populate_file(r, repo_uri.path);
+    populate_file(r, usc(repo_uri.path));
     return;
   } else if (slice_uint8_t_eq(repo_uri.scheme, slice_uint8_t_from_str("http:"))) {
     protocol = HTTP_PROTOCOL_HTTP;
@@ -476,21 +482,21 @@ static void download_file(FileDownloadCallbackData *d) {
 }
 
 ErrVal resolve_package_paths_installed(
-  llrb_char_ptr_resolvedpackage *resolved_packages,
-  slice_uint8_t directory,
-  vec_char_ptr *packages,
-  bool none_is_all
+    llrb_char_ptr_resolvedpackage *resolved_packages,
+    _Slice<const, uint8_t> installed_directory,
+    struct Vec<char*> *packages,
+    bool none_is_all
 ) {
   RepositoryCallbackData installedrepo;
   vec_slice_uint8_t_init(&installedrepo.package_uris);
   defer vec_slice_uint8_t_delete_and_freeowned(&installedrepo.package_uris);
-  populate_file(&installedrepo, directory);
+  populate_file(&installedrepo, installed_directory);
   if (installedrepo.status != ERR_OK) {
     return installedrepo.status;
   }
 
   ErrVal rnpe =
-    resolve_newest_packages(resolved_packages, 1, &installedrepo, packages, none_is_all, directory);
+    resolve_newest_packages(resolved_packages, 1, &installedrepo, packages, none_is_all, installed_directory);
   if (rnpe != 0) {
     return rnpe;
   }
@@ -499,15 +505,16 @@ ErrVal resolve_package_paths_installed(
 
 // this is the only repository-external func to expose networking.
 // network init is lazy till here
+_Forall<constness C, constness D>
 ErrVal resolve_and_fetch_package_paths_repositories(
-  llrb_char_ptr_resolvedpackage *resolved_packages,
-  vec_slice_uint8_t *repository_uris,
-  vec_char_ptr *packages,
-  slice_uint8_t directory,
-  bool none_is_all,
-  bool download,
-  vec_slice_uint8_t *cacert_paths,
-  bool strict_ssl
+    llrb_char_ptr_resolvedpackage *resolved_packages,
+    struct Vec<_Slice<C, uint8_t>> *repository_uris,
+    struct Vec<char*> *packages,
+    _Slice<const, uint8_t> cache_directory,
+    bool none_is_all,
+    bool download,
+    struct Vec<_Slice<D, uint8_t>> *cacert_paths,
+    bool strict_ssl
 ) {
   // prepare tcp
   TcpError tir = tcp_init_portable();
@@ -517,7 +524,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
   }
   defer tcp_cleanup_portable();
 
-  if (vec_slice_uint8_t_len(cacert_paths) == 0) {
+  if (vec_len(cacert_paths) == 0) {
     LOG_ERROR(ERR_LEVEL_WARN, "tls setup: no certificate paths are listed");
   }
 
@@ -525,21 +532,21 @@ ErrVal resolve_and_fetch_package_paths_repositories(
   vec_br_x509_trust_anchor anchors;
   vec_br_x509_trust_anchor_init(&anchors);
   defer vec_br_x509_trust_anchor_delete_and_freeowned(&anchors);
-  for (size_t i = 0; i < vec_slice_uint8_t_len(cacert_paths); i++) {
-    slice_uint8_t path = *vec_slice_uint8_t_at(cacert_paths, i);
+  for (size_t i = 0; i < vec_len(cacert_paths); i++) {
+    _Slice<const, uint8_t> path = *vec_at(cacert_paths, i);
     LOG_ERROR_ARGS(
       ERR_LEVEL_DEBUG,
       "tls setup: reading certificate file %.*s",
-      (int)path.len,
+      (int)path.length,
       path.data
     );
-    ReadTrustAnchorError e = read_trust_anchors(&anchors, path);
+    ReadTrustAnchorError e = read_trust_anchors(&anchors, csu(path));
     switch (e) {
       case READ_TRUST_ANCHOR_ERR_OK:
         LOG_ERROR_ARGS(
           ERR_LEVEL_DEBUG,
           "tls setup: successfully read certificate file %.*s",
-          (int)path.len,
+          (int)path.length,
           path.data
         );
         break;
@@ -547,7 +554,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
         LOG_ERROR_ARGS(
           ERR_LEVEL_DEBUG,
           "tls setup: did not find certificate file %.*s",
-          (int)path.len,
+          (int)path.length,
           path.data
         );
         break;
@@ -555,7 +562,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
         LOG_ERROR_ARGS(
           ERR_LEVEL_ERROR,
           "tls setup: error parsing certificate file %.*s: %s",
-          (int)path.len,
+          (int)path.length,
           path.data,
           readtrustanchor_strerror(e)
         );
@@ -564,7 +571,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
   }
 
   // fetch from each of the sources
-  size_t n_repositories = vec_slice_uint8_t_len(repository_uris);
+  size_t n_repositories = vec_len(repository_uris);
   RepositoryCallbackData *repositories = calloc(n_repositories, sizeof(RepositoryCallbackData));
   defer {
     for (size_t i = 0; i < n_repositories; i++) {
@@ -581,7 +588,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
     repositories[i] = (RepositoryCallbackData){
       .status = ERR_UNKNOWN,
       .initialized = true,
-      .uri = *vec_slice_uint8_t_at(repository_uris, i),
+      .uri = csu(*vec_at(repository_uris, i)),
       .strict_ssl = strict_ssl,
       .anchors = &anchors,
     };
@@ -595,7 +602,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
     repositories,
     packages,
     none_is_all,
-    directory
+    cache_directory
   );
   if (v1 != ERR_OK) {
     return v1;

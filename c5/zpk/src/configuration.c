@@ -1,4 +1,4 @@
-#include "configuration.h"
+#include "configuration.h5"
 
 #include "error.h"
 #include "instances/slice_uint8_t.h"
@@ -6,27 +6,54 @@
 #include "oscompatlayer.h"
 #include "pathutils.h"
 #include "uri.h"
+#include "csu.h"
 #include <asprintf/asprintf.h>
+#include "pathutils2.h5"
 
 #include <errno.h>
 #include <stddefer.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include <toml/toml.h>
+
+#define given _Given 
+#define slice _Slice
 
 #define SYSTEM_CONFIG_PATH "/etc/zpk.ini"
 #define USER_CONFIG_PATH "~/.zpk.ini"
 #define CONFIGURATION_FILE_NAME ".zpk.ini"
 
+
+static void drop_owned_slice(slice<mut, uint8_t>* p, void* idc) {
+  free(p->data);
+}
+
+given const struct Drop<slice<mut, uint8_t>> DROP_OWNED_SLICE = {
+  .env = NULL,
+  .drop=drop_owned_slice
+};
+
+static void drop_owned_cstr(char** p, void* idc) {
+  free(*p);
+}
+
+given const struct Drop<char*> DROP_OWNED_CSTR = {
+  .env = NULL,
+  .drop=drop_owned_cstr
+};
+
 // duplicate slice or fail
-static slice_uint8_t slicedup(slice_uint8_t in) {
-  slice_uint8_t out;
-  if (slice_uint8_t_dup(&in, &out) != 0) {
+static slice<mut, uint8_t> slicedup(slice<const, uint8_t> in) {
+  slice<mut, uint8_t> out = {
+    .data=malloc(in.length),
+    .length=in.length
+  };
+  if (out.data == NULL) {
     LOG_ERROR(ERR_LEVEL_FATAL, "out of memory");
     PANIC();
   }
+  memcpy(out.data, in.data, in.length);
   return out;
 }
 
@@ -45,19 +72,19 @@ static slice_uint8_t getconfig_dir(char *config_path) {
 // allocates a new string with the tilde expanded to the user's home directory,
 // if applicable. only expands tilde at the start of the string, and only if
 // followed by a slash or end of string. errors are fatal
-static bool can_expandtilde_slice(slice_uint8_t slice) {
+static bool can_expandtilde_slice(slice_uint8_t slice2) {
   bool expand = false;
-  switch (slice.len) {
+  switch (slice2.len) {
     case 0:
       LOG_ERROR(ERR_LEVEL_FATAL, "could not expand tilde: bad input path: empty string");
       PANIC();
     case 1:
-      if (slice.data[0] == '~') {
+      if (slice2.data[0] == '~') {
         expand = true;
       }
       break;
     default:
-      if (slice.data[0] == '~' && slice.data[1] == '/') {
+      if (slice2.data[0] == '~' && slice2.data[1] == '/') {
         expand = true;
       }
       break;
@@ -66,7 +93,7 @@ static bool can_expandtilde_slice(slice_uint8_t slice) {
 }
 
 // allocates
-static slice_uint8_t
+static slice<mut, uint8_t>
 resolve_path(slice_uint8_t config_dir, slice_uint8_t input, bool expand_tilde, slice_uint8_t home) {
   char *unnormalized;
   if (expand_tilde && can_expandtilde_slice(input)) {
@@ -81,11 +108,15 @@ resolve_path(slice_uint8_t config_dir, slice_uint8_t input, bool expand_tilde, s
   char *out = abspath_portable(unnormalized);
 
   free(unnormalized);
-  return slice_uint8_t_from_str(out);
+  return {
+    .data=(uint8_t*)out,
+    .length=strlen(out)
+  };
 }
 
 // allocates
-static slice_uint8_t resolve_path_uri(
+static slice<mut, uint8_t>
+resolve_path_uri(
   slice_uint8_t config_dir,
   slice_uint8_t input,
   bool expand_tilde,
@@ -99,9 +130,9 @@ static slice_uint8_t resolve_path_uri(
   }
 
   if (!slice_uint8_t_eq(parsed.scheme, slice_uint8_t_from_str("file:"))) {
-    return slicedup(input);
+    return slicedup(usc(input));
   }
-  parsed.path = resolve_path(config_dir, parsed.path, expand_tilde, home);
+  parsed.path = csu(resolve_path(config_dir, parsed.path, expand_tilde, home));
 
   slice_uint8_t output;
   if (!encode_uri(&output, parsed)) {
@@ -109,12 +140,12 @@ static slice_uint8_t resolve_path_uri(
     PANIC();
   }
   free(parsed.path.data);
-  return output;
+  return usc(output);
 }
 
 // rules are sysroot-relative
 static void push_protected_path(
-  vec_slice_uint8_t *out,
+  struct Vec<slice<mut, uint8_t>> *out,
   const char *config_path,
   const char *key,
   const TomlValue *elem
@@ -140,12 +171,12 @@ static void push_protected_path(
     LOG_ERROR(ERR_LEVEL_FATAL, "failed to allocate memory for protected path");
     PANIC();
   }
-  slice_uint8_t slice = slice_uint8_t_from_str(copy);
-  vec_slice_uint8_t_push(out, &slice);
+  slice<mut, uint8_t> slice2 = usc(slice_uint8_t_from_str(copy));
+  vec_push(out, &slice2);
 }
 
 static void maybe_apply_config_file(
-  ZpkConfiguration *config,
+  struct ZpkConfiguration *config,
   char *path,
   bool cli_specified,
   slice_uint8_t home
@@ -195,7 +226,7 @@ static void maybe_apply_config_file(
       ERR_LEVEL_DEBUG,
       "%s: sysroot set to %.*s",
       path,
-      (int)config->sysroot.len,
+      (int)config->sysroot.length,
       config->sysroot.data
     );
   }
@@ -213,7 +244,7 @@ static void maybe_apply_config_file(
       ERR_LEVEL_DEBUG,
       "%s: installed-pkgs-path set to %.*s",
       path,
-      (int)config->installed_pkgs_path.len,
+      (int)config->installed_pkgs_path.length,
       config->installed_pkgs_path.data
     );
   }
@@ -231,7 +262,7 @@ static void maybe_apply_config_file(
       ERR_LEVEL_DEBUG,
       "%s: cached-pkgs-path set to %.*s",
       path,
-      (int)config->cached_pkgs_path.len,
+      (int)config->cached_pkgs_path.length,
       config->cached_pkgs_path.data
     );
   }
@@ -245,21 +276,22 @@ static void maybe_apply_config_file(
     // repositories (and not extra repositories) means that we replace any
     // existing repositories with the ones in the config file:
     LOG_ERROR_ARGS(ERR_LEVEL_DEBUG, "%s: repositories vector reset", path);
-    vec_slice_uint8_t_clear_and_freeowned(&config->repositories);
+
+    drop(&config->repositories);
     for (size_t i = 0; i < val->value.array->len; i++) {
       TomlValue *elem = val->value.array->elements[i];
       if (elem->type != TOML_STRING) {
         LOG_ERROR_ARGS(ERR_LEVEL_FATAL, "%s: repositories must be strings", path);
         PANIC();
       }
-      slice_uint8_t repo =
+      slice<mut, uint8_t> repo =
         resolve_path_uri(config_dir, slice_uint8_t_from_str(elem->value.string->str), true, home);
-      vec_slice_uint8_t_push(&config->repositories, &repo);
+      vec_push(&config->repositories, &repo);
       LOG_ERROR_ARGS(
         ERR_LEVEL_DEBUG,
         "%s: repositories vector: added %.*s",
         path,
-        (int)repo.len,
+        (int)repo.length,
         repo.data
       );
     }
@@ -279,14 +311,14 @@ static void maybe_apply_config_file(
         LOG_ERROR_ARGS(ERR_LEVEL_FATAL, "%s: extra-repositories must be strings", path);
         PANIC();
       }
-      slice_uint8_t repo =
+      slice<mut, uint8_t> repo =
         resolve_path_uri(config_dir, slice_uint8_t_from_str(elem->value.string->str), true, home);
-      vec_slice_uint8_t_push(&config->repositories, &repo);
+      vec_push(&config->repositories, &repo);
       LOG_ERROR_ARGS(
         ERR_LEVEL_DEBUG,
         "%s: repositories vector: added %.*s",
         path,
-        (int)repo.len,
+        (int)repo.length,
         repo.data
       );
     }
@@ -300,7 +332,7 @@ static void maybe_apply_config_file(
     }
     // protected-paths (and not extra-protected-paths) replaces any rules
     // from lower-precedence config files
-    vec_slice_uint8_t_clear_and_freeowned(&config->protected_paths);
+    vec_clear(&config->protected_paths);
     for (size_t i = 0; i < val->value.array->len; i++) {
       push_protected_path(
         &config->protected_paths,
@@ -333,21 +365,21 @@ static void maybe_apply_config_file(
       LOG_ERROR_ARGS(ERR_LEVEL_FATAL, "%s: cacert-paths must be an array", path);
       PANIC();
     }
-    vec_slice_uint8_t_clear_and_freeowned(&config->cacert_paths);
+    vec_clear(&config->cacert_paths);
     for (size_t i = 0; i < val->value.array->len; i++) {
       TomlValue *elem = val->value.array->elements[i];
       if (elem->type != TOML_STRING) {
         LOG_ERROR_ARGS(ERR_LEVEL_FATAL, "%s: cacert-paths must be strings", path);
         PANIC();
       }
-      slice_uint8_t cacert_path =
+      slice<mut, uint8_t> cacert_path =
         resolve_path(config_dir, slice_uint8_t_from_str(elem->value.string->str), true, home);
-      vec_slice_uint8_t_push(&config->cacert_paths, &cacert_path);
+      vec_push(&config->cacert_paths, &cacert_path);
       LOG_ERROR_ARGS(
         ERR_LEVEL_DEBUG,
         "%s: cacert-paths vector: added %.*s",
         path,
-        (int)cacert_path.len,
+        (int)cacert_path.length,
         cacert_path.data
       );
     }
@@ -365,14 +397,14 @@ static void maybe_apply_config_file(
         LOG_ERROR_ARGS(ERR_LEVEL_FATAL, "%s: extra-cacert-paths must be strings", path);
         PANIC();
       }
-      slice_uint8_t cacert_path =
+      slice<mut, uint8_t> cacert_path =
         resolve_path(config_dir, slice_uint8_t_from_str(elem->value.string->str), true, home);
-      vec_slice_uint8_t_push(&config->cacert_paths, &cacert_path);
+      vec_push(&config->cacert_paths, &cacert_path);
       LOG_ERROR_ARGS(
         ERR_LEVEL_DEBUG,
         "%s: cacert-paths vector: added %.*s",
         path,
-        (int)cacert_path.len,
+        (int)cacert_path.length,
         cacert_path.data
       );
     }
@@ -385,7 +417,7 @@ static void maybe_apply_config_file(
 // expand tildes
 
 static void push_env_pathlist(
-  vec_slice_uint8_t *out,
+  struct Vec<slice<mut, uint8_t>> *out,
   const char *env,
   const char *delim,
   slice_uint8_t cwd,
@@ -397,14 +429,14 @@ static void push_env_pathlist(
     if (*tok == '\0') {
       continue;
     }
-    slice_uint8_t expanded = uri ? resolve_path_uri(cwd, slice_uint8_t_from_str(tok), true, home)
+    slice<mut, uint8_t> expanded = uri ? resolve_path_uri(cwd, slice_uint8_t_from_str(tok), true, home)
                                  : resolve_path(cwd, slice_uint8_t_from_str(tok), true, home);
-    vec_slice_uint8_t_push(out, &expanded);
+    vec_push(out, &expanded);
   }
   free(dup);
 }
 
-static void apply_env_config(ZpkConfiguration *config, slice_uint8_t cwd, slice_uint8_t home) {
+static void apply_env_config(struct ZpkConfiguration *config, slice_uint8_t cwd, slice_uint8_t home) {
   char *env = getenv("ZPK_SYSROOT");
   if (env != NULL) {
     free(config->sysroot.data);
@@ -425,7 +457,7 @@ static void apply_env_config(ZpkConfiguration *config, slice_uint8_t cwd, slice_
 
   env = getenv("ZPK_REPOSITORIES");
   if (env != NULL) {
-    vec_slice_uint8_t_clear_and_freeowned(&config->repositories);
+    vec_clear(&config->repositories);
     push_env_pathlist(&config->repositories, env, ",", cwd, home, true);
   }
 
@@ -436,7 +468,7 @@ static void apply_env_config(ZpkConfiguration *config, slice_uint8_t cwd, slice_
 
   env = getenv("ZPK_CACERT_PATHS");
   if (env != NULL) {
-    vec_slice_uint8_t_clear_and_freeowned(&config->cacert_paths);
+    vec_clear(&config->cacert_paths);
     push_env_pathlist(&config->cacert_paths, env, ",", cwd, home, false);
   }
 
@@ -447,23 +479,23 @@ static void apply_env_config(ZpkConfiguration *config, slice_uint8_t cwd, slice_
 }
 
 static void resolve_configuration(
-  ZpkConfiguration *config,
+  struct ZpkConfiguration *config,
   slice_uint8_t cwd,
   slice_uint8_t home,
   char *cli_config,
   char *cli_sysroot,
   bool *cli_check_certificate,
   bool *cli_simulate,
-  vec_slice_uint8_t *cli_extra_repositories
+  struct Vec<slice<mut, uint8_t>> *cli_extra_repositories
 ) {
-  config->sysroot = (slice_uint8_t){.data = NULL, .len = 0};
-  config->installed_pkgs_path = (slice_uint8_t){.data = NULL, .len = 0};
-  config->cached_pkgs_path = (slice_uint8_t){.data = NULL, .len = 0};
+  config->sysroot = (slice<mut, uint8_t>){.data = NULL, .length = 0};
+  config->installed_pkgs_path = (slice<mut, uint8_t>){.data = NULL, .length = 0};
+  config->cached_pkgs_path = (slice<mut, uint8_t>){.data = NULL, .length = 0};
   config->strict_ssl = true;
   config->download_only = false;
-  vec_slice_uint8_t_init(&config->repositories);
-  vec_slice_uint8_t_init(&config->protected_paths);
-  vec_slice_uint8_t_init(&config->cacert_paths);
+  vec_init(&config->repositories);
+  vec_init(&config->protected_paths);
+  vec_init(&config->cacert_paths);
 
   // we check in reverse order of precedence, so that later sources override
   // earlier ones.
@@ -529,19 +561,19 @@ static void resolve_configuration(
   }
 
   if (config->installed_pkgs_path.data == NULL) {
-    config->installed_pkgs_path = joinpath_slice(config->sysroot, slice_uint8_t_from_str("pkg"));
+    config->installed_pkgs_path = joinpath_slice2(config->sysroot, pu8"pkg"[...]);
   }
 
   if (config->cached_pkgs_path.data == NULL) {
-    config->cached_pkgs_path = joinpath_slice(config->sysroot, slice_uint8_t_from_str("pkgcache"));
+    config->cached_pkgs_path = joinpath_slice2(config->sysroot, pu8"pkgcache"[...]);
   }
 
   if (cli_extra_repositories != NULL) {
     // -X/--repository appends (like in apk)
-    for (uint32_t i = 0; i < vec_slice_uint8_t_len(cli_extra_repositories); i++) {
-      slice_uint8_t tmp =
-        resolve_path_uri(cwd, *vec_slice_uint8_t_at(cli_extra_repositories, i), false, home);
-      if (vec_slice_uint8_t_push(&config->repositories, &tmp) != 0) {
+    for (uint32_t i = 0; i < vec_len(cli_extra_repositories); i++) {
+      slice<mut, uint8_t> tmp =
+        resolve_path_uri(cwd, csu(*vec_at(cli_extra_repositories, i)), false, home);
+      if (vec_push(&config->repositories, &tmp) != 0) {
         LOG_ERROR(ERR_LEVEL_FATAL, "ran out of memory adding repositories");
         PANIC();
       }
@@ -549,13 +581,13 @@ static void resolve_configuration(
   }
 }
 
-void delete_zpkconfiguration(ZpkConfiguration *config) {
-  free(config->sysroot.data);
-  free(config->installed_pkgs_path.data);
-  free(config->cached_pkgs_path.data);
-  vec_slice_uint8_t_delete_and_freeowned(&config->repositories);
-  vec_slice_uint8_t_delete_and_freeowned(&config->protected_paths);
-  vec_slice_uint8_t_delete_and_freeowned(&config->cacert_paths);
+void delete_zpkconfiguration(struct ZpkConfiguration *config) {
+  drop(&config->sysroot);
+  drop(&config->installed_pkgs_path);
+  drop(&config->cached_pkgs_path);
+  drop(&config->repositories);
+  drop(&config->protected_paths);
+  drop(&config->cacert_paths);
 }
 
 static const char *USAGE =
@@ -669,7 +701,7 @@ static bool match_bool_flag(const char *arg, const char *shortopt, const char *l
   return false;
 }
 
-static ZpkOpKind lookup_command(const char *name) {
+static enum ZpkOpKind lookup_command(const char *name) {
   if (strcmp(name, "add") == 0) {
     return ZPK_OP_ADD;
   }
@@ -695,7 +727,7 @@ static ZpkOpKind lookup_command(const char *name) {
   PANIC();
 }
 
-void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *op) {
+void parse_args(int argc, char **argv, struct ZpkConfiguration *config, struct ZpkOperation *op) {
   char *cli_sysroot = NULL;
   char *cli_config = NULL;
   char *fetch_output = NULL;
@@ -711,13 +743,13 @@ void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *o
   bool cli_check_certificate = false;
   bool have_check_certificate = false;
   int verbosity = 0;
-  ZpkOpKind kind = ZPK_OP_ADD; // overwritten when the command is seen
+  enum ZpkOpKind kind = ZPK_OP_ADD; // overwritten when the command is seen
 
-  vec_slice_uint8_t cli_extra_repositories;
+  struct Vec<slice<mut, uint8_t>> cli_extra_repositories;
   // contents are not owned
-  vec_slice_uint8_t_init(&cli_extra_repositories);
-  vec_char_ptr targets;
-  vec_char_ptr_init(&targets);
+  vec_init(&cli_extra_repositories);
+  struct Vec<char*> targets;
+  vec_init(&targets);
 
   // get cwd
   char *cwd = getcwd_portable();
@@ -734,7 +766,7 @@ void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *o
         have_op = true;
       } else {
         char_ptr target = strdup(arg);
-        vec_char_ptr_push(&targets, &target);
+        vec_push(&targets, &target);
       }
       continue;
     }
@@ -747,8 +779,8 @@ void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *o
     } else if ((val = match_value_flag(argc, argv, &i, "-p", "--root")) != NULL) {
       cli_sysroot = val;
     } else if ((val = match_value_flag(argc, argv, &i, "-X", "--repository")) != NULL) {
-      slice_uint8_t repo = slice_uint8_t_from_str(val);
-      vec_slice_uint8_t_push(&cli_extra_repositories, &repo);
+      slice<mut, uint8_t> repo = usc(slice_uint8_t_from_str(val));
+      vec_push(&cli_extra_repositories, &repo);
     } else if ((val = match_value_flag(argc, argv, &i, NULL, "--config")) != NULL) {
       cli_config = val;
     } else if (match_bool_flag(arg, "-s", "--simulate", &cli_simulate)) {
@@ -794,7 +826,7 @@ void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *o
     PANIC();
   }
 
-  size_t ntargets = vec_char_ptr_len(&targets);
+  size_t ntargets = vec_len(&targets);
   switch (kind) {
     case ZPK_OP_ADD:
     case ZPK_OP_DEL:
@@ -836,7 +868,7 @@ void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *o
     have_simulate ? &cli_simulate : NULL,
     &cli_extra_repositories
   );
-  vec_slice_uint8_t_delete(&cli_extra_repositories);
+  vec_delete(&cli_extra_repositories, .drop_vt=NULL);
   free(cwd);
   free(home);
 
@@ -859,35 +891,35 @@ void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *o
       op->fetch.output_dir = strdup(fetch_output != NULL ? fetch_output : ".");
       break;
     case ZPK_OP_OWNER:
-      op->owner.path = *vec_char_ptr_at(&targets, 0);
-      vec_char_ptr_delete(&targets);
+      op->owner.path = *vec_at(&targets, 0);
+      vec_delete(&targets);
       break;
     case ZPK_OP_LIST:
       op->list.installed = list_installed;
       op->list.upgradable = list_upgradable;
       op->list.available = list_available;
       op->list.orphaned = list_orphaned;
-      vec_char_ptr_delete(&targets);
+      vec_delete(&targets);
       break;
   }
 }
 
-void delete_zpkoperation(ZpkOperation *op) {
+void delete_zpkoperation(struct ZpkOperation *op) {
   switch (op->op) {
     case ZPK_OP_ADD:
-      vec_char_ptr_delete_and_freeowned(&op->add.targets);
+      vec_delete(&op->add.targets);
       break;
     case ZPK_OP_DEL:
-      vec_char_ptr_delete_and_freeowned(&op->del.targets);
+      vec_delete(&op->del.targets);
       break;
     case ZPK_OP_UPGRADE:
-      vec_char_ptr_delete_and_freeowned(&op->upgrade.targets);
+      vec_delete(&op->upgrade.targets);
       break;
     case ZPK_OP_FIX:
-      vec_char_ptr_delete_and_freeowned(&op->fix.targets);
+      vec_delete(&op->fix.targets);
       break;
     case ZPK_OP_FETCH:
-      vec_char_ptr_delete_and_freeowned(&op->fetch.targets);
+      vec_delete(&op->fetch.targets);
       free(op->fetch.output_dir);
       break;
     case ZPK_OP_OWNER:

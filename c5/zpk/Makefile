@@ -53,6 +53,9 @@ $(BUILD_DIR)/%.c.o: %.c
 	$(MKDIR_P) $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+# Compile C sources under src with the C5 compiler.
+$(BUILD_DIR)/src/%.c.o: CC = $(C5C)
+$(BUILD_DIR)/src/%.c.o: CFLAGS = $(C5FLAGS)
 
 # supress warnings on vendored libs
 $(BUILD_DIR)/vendor/%.c.o: CFLAGS += -w

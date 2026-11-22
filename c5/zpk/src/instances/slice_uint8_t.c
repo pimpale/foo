@@ -20,7 +20,7 @@ slice_uint8_t slice_uint8_t_from_str(char *s) {
   return (slice_uint8_t){(uint8_t *)s, strlen(s)};
 }
 
-int slice_uint8_t_cmp(slice_uint8_t *a, slice_uint8_t *b) {
+int slice_uint8_t_cmp(const slice_uint8_t *a, const slice_uint8_t *b) {
   bool alonger = a->len > b->len;
   size_t minlen = alonger ? b->len : a->len;
 
