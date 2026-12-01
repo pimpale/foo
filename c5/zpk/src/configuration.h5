@@ -16,14 +16,14 @@ struct ZpkConfiguration {
   // defautls to $sysroot/pkgcache
   slice<mut, uint8_t> cached_pkgs_path;
   // a list of repositories (in URI format, alongside the context of the path)
-  Vec<slice<mut, uint8_t>> repositories;
+  Vec<mut, slice<mut, uint8_t>> repositories;
   // See https://man.archlinux.org/man/apk-protected_paths.5.en
   // only supports + for now
-  Vec<slice<mut, uint8_t>> protected_paths;
+  Vec<mut, slice<mut, uint8_t>> protected_paths;
   // whether to actually verify ssl certificates
   bool strict_ssl;
   // the list of paths to PEM or CRT files. Will be trusted if something exists at that location.
-  Vec<slice<mut, uint8_t>> cacert_paths;
+  Vec<mut, slice<mut, uint8_t>> cacert_paths;
 };
 
 void delete_zpkconfiguration(ZpkConfiguration *config);
@@ -42,20 +42,20 @@ struct ZpkOperation {
   ZpkOpKind op;
   union {
     struct {
-      Vec<char*> targets;
+      Vec<mut, char*> targets;
     } add;
     struct {
-      Vec<char*> targets;
+      Vec<mut, char*> targets;
       char *output_dir;
     } fetch;
     struct {
-      Vec<char*> targets;
+      Vec<mut, char*> targets;
     } del;
     struct {
-      Vec<char*> targets; // no targets = all
+      Vec<mut, char*> targets; // no targets = all
     } upgrade;
     struct {
-      Vec<char*> targets; // no targets = all
+      Vec<mut, char*> targets; // no targets = all
     } fix;
     struct {
       bool installed;

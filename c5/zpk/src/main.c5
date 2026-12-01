@@ -20,7 +20,7 @@
 #include <c5vec/vec.h5>
 #include "csu.h"
 
-static int do_fetch(ZpkConfiguration *conf, Vec<char*> *targets, char *path) {
+static int do_fetch(ZpkConfiguration *conf, const Vec<const, char*> *targets, char *path) {
   LOG_ERROR_ARGS(ERR_LEVEL_INFO, cn"fetching %zu targets to %s", vec_len(targets), path);
   (void)conf;
   (void)targets;
@@ -28,7 +28,7 @@ static int do_fetch(ZpkConfiguration *conf, Vec<char*> *targets, char *path) {
   return 0;
 }
 
-static int do_add(ZpkConfiguration *conf, Vec<char*> *packages) {
+static int do_add(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
   LOG_ERROR_ARGS(
     ERR_LEVEL_INFO,
     cn"installing %zu targets to %.*s",
@@ -119,7 +119,7 @@ static int do_add(ZpkConfiguration *conf, Vec<char*> *packages) {
   return 0;
 }
 
-static int do_del(ZpkConfiguration *conf, Vec<char*> *packages) {
+static int do_del(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
   LOG_ERROR_ARGS(
     ERR_LEVEL_INFO,
     cn"removing %zu targets from %.*s",
@@ -187,14 +187,14 @@ static int do_del(ZpkConfiguration *conf, Vec<char*> *packages) {
   return 0;
 }
 
-static int do_upgrade(ZpkConfiguration *conf, Vec<char*> *targets) {
+static int do_upgrade(ZpkConfiguration *conf, const Vec<const, char*> *targets) {
   (void)conf;
   (void)targets;
   return 0;
 }
 
 // reinstall packages whose files are missing or corrupt
-static int do_fix(ZpkConfiguration *conf, Vec<char*> *packages) {
+static int do_fix(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
   // resolve packages to install
   llrb_char_ptr_resolvedpackage resolved_packages;
   llrb_char_ptr_resolvedpackage_new(&resolved_packages);

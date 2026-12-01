@@ -224,8 +224,7 @@ static ErrVal compute_match_status(
   return ERR_OK;
 }
 
-_Forall<constness C>
-static bool in_protected_paths(struct Vec<_Slice<C, uint8_t>> *protected_paths, char *path) {
+static bool in_protected_paths(const struct Vec<const, _Slice<const, uint8_t>> *protected_paths, char *path) {
   // TODO: implement this
   return false;
 }
@@ -521,7 +520,6 @@ static char *maybe_divert_path(
   return strdup(path);
 }
 
-_Forall<constness C>
 ErrVal fsops_emit_install_package(
   const char *op,
   // the name of the package
@@ -539,7 +537,7 @@ ErrVal fsops_emit_install_package(
   // where to install
   slice_uint8_t sysroot,
   // protected paths
-  struct Vec<_Slice<C, uint8_t>> *protected_paths,
+  const struct Vec<const, _Slice<const, uint8_t>> *protected_paths,
   // refuse to proceed if a duplicate exists
   bool flag_duplicate
 ) {
@@ -698,7 +696,6 @@ ErrVal fsops_emit_install_package(
   return ERR_OK;
 }
 
-_Forall<constness C>
 ErrVal fsops_emit_uninstall_package(
   //
   const char *op,
@@ -713,7 +710,7 @@ ErrVal fsops_emit_uninstall_package(
   // where to uninstall
   slice_uint8_t sysroot,
   // protected paths
-  struct Vec<_Slice<C, uint8_t>> *protected_paths
+  const struct Vec<const, _Slice<const, uint8_t>> *protected_paths
 ) {
   bool changed_during_transaction = false;
   if (!fileindex_contains_package(index, package, &changed_during_transaction)) {

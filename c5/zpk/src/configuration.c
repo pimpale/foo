@@ -145,7 +145,7 @@ resolve_path_uri(
 
 // rules are sysroot-relative
 static void push_protected_path(
-  struct Vec<slice<mut, uint8_t>> *out,
+  struct Vec<mut, slice<mut, uint8_t>> *out,
   const char *config_path,
   const char *key,
   const TomlValue *elem
@@ -417,7 +417,7 @@ static void maybe_apply_config_file(
 // expand tildes
 
 static void push_env_pathlist(
-  struct Vec<slice<mut, uint8_t>> *out,
+  struct Vec<mut, slice<mut, uint8_t>> *out,
   const char *env,
   const char *delim,
   slice_uint8_t cwd,
@@ -486,7 +486,7 @@ static void resolve_configuration(
   char *cli_sysroot,
   bool *cli_check_certificate,
   bool *cli_simulate,
-  struct Vec<slice<mut, uint8_t>> *cli_extra_repositories
+  struct Vec<mut, slice<mut, uint8_t>> *cli_extra_repositories
 ) {
   config->sysroot = (slice<mut, uint8_t>){.data = NULL, .length = 0};
   config->installed_pkgs_path = (slice<mut, uint8_t>){.data = NULL, .length = 0};
@@ -745,10 +745,10 @@ void parse_args(int argc, char **argv, struct ZpkConfiguration *config, struct Z
   int verbosity = 0;
   enum ZpkOpKind kind = ZPK_OP_ADD; // overwritten when the command is seen
 
-  struct Vec<slice<mut, uint8_t>> cli_extra_repositories;
+  struct Vec<mut, slice<mut, uint8_t>> cli_extra_repositories;
   // contents are not owned
   vec_init(&cli_extra_repositories);
-  struct Vec<char*> targets;
+  struct Vec<mut, char*> targets;
   vec_init(&targets);
 
   // get cwd

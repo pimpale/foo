@@ -1,4 +1,4 @@
-#include "http_client.h"
+#include "http_client.h5"
 #include "instances/slice_uint8_t.h"
 #include "instances/vec_slice_uint8_t.h"
 #include "tcpcompatlayer.h"
@@ -753,7 +753,7 @@ HttpClientError http_client_get(
   const char *port,
   const char *path,
   // https-specific
-  vec_br_x509_trust_anchor *anchors,
+  _Slice<const, br_x509_trust_anchor> anchors,
   bool strict_ssl,
   // callback
   void *context,

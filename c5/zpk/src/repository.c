@@ -12,10 +12,9 @@
 #include "error.h"
 #include "fileutils.h"
 #include "html_a_parser.h"
-#include "http_client.h"
+#include "http_client.h5"
 #include "instances/llrb_char_ptr_resolvedpackage.h"
 #include "instances/slice_uint8_t.h"
-#include "instances/vec_br_x509_trust_anchor.h"
 #include "instances/vec_char_ptr.h"
 #include "instances/vec_slice_uint8_t.h"
 #include "oscompatlayer.h"
@@ -95,7 +94,7 @@ typedef struct {
   ErrVal status;
 
   // networking stuff
-  vec_br_x509_trust_anchor *anchors;
+  _Slice<const, br_x509_trust_anchor> anchors;
   bool strict_ssl;
 
   // the only owned portion of this struct
@@ -109,7 +108,7 @@ static ErrVal resolve_newest_packages(
   llrb_char_ptr_resolvedpackage *resolved_packages,
   size_t n_repositories,
   RepositoryCallbackData repositories[],
-  struct Vec<char*> *packages,
+  const struct Vec<const, char*> *packages,
   bool none_is_all,
   _Slice<const, uint8_t> directory
 ) {
@@ -390,7 +389,7 @@ typedef struct {
   ErrVal status;
 
   // networking settings
-  vec_br_x509_trust_anchor *anchors;
+  _Slice<const, br_x509_trust_anchor> anchors;
   bool strict_ssl;
 
   ResolvedPackage *rp;
@@ -505,15 +504,14 @@ ErrVal resolve_package_paths_installed(
 
 // this is the only repository-external func to expose networking.
 // network init is lazy till here
-_Forall<constness C, constness D>
 ErrVal resolve_and_fetch_package_paths_repositories(
     llrb_char_ptr_resolvedpackage *resolved_packages,
-    struct Vec<_Slice<C, uint8_t>> *repository_uris,
+    const struct Vec<const, _Slice<const, uint8_t>> *repository_uris,
     struct Vec<char*> *packages,
     _Slice<const, uint8_t> cache_directory,
     bool none_is_all,
     bool download,
-    struct Vec<_Slice<D, uint8_t>> *cacert_paths,
+    const struct Vec<const, _Slice<const, uint8_t>> *cacert_paths,
     bool strict_ssl
 ) {
   // prepare tcp

@@ -18,4 +18,4 @@ typedef enum {
 
 const char* readtrustanchor_strerror(ReadTrustAnchorError e); 
 
-ReadTrustAnchorError read_trust_anchors(struct Vec<br_x509_trust_anchor> *anchors, _Slice<const, uint8_t> path);
+ReadTrustAnchorError read_trust_anchors(struct Vec<mut, br_x509_trust_anchor> *anchors, _Slice<const, uint8_t> path);

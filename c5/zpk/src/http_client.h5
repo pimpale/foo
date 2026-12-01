@@ -1,9 +1,6 @@
-#ifndef client_h_INCLUDED
-#define client_h_INCLUDED
+#pragma once
 
-#include <stdio.h>
-
-#include "instances/vec_br_x509_trust_anchor.h"
+#include <bearssl/inc/bearssl_x509.h>
 
 typedef enum {
   HTTP_CLIENT_ERR_OK = 0,
@@ -62,11 +59,9 @@ HttpClientError http_client_get(
   const char *port,
   const char *path,
   // https-specific
-  vec_br_x509_trust_anchor *anchors,
+  slice<const, br_x509_trust_anchor> anchors,
   bool strict_ssl,
   // callback
   void *context,
   HttpCallbackError (*callback)(void *context, const uint8_t *buf, size_t buflen)
 );
-
-#endif // client_h_INCLUDED
