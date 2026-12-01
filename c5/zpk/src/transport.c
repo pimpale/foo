@@ -210,12 +210,12 @@ static int tls_low_write(void *context, const uint8_t *buf, size_t length) {
 }
 
 static TransportError
-tls_initialize(TlsData *tls, const char *host, vec_br_x509_trust_anchor *anchors, bool strict_ssl) {
+tls_initialize(TlsData *tls, const char *host, _Slice<const, br_x509_trust_anchor> anchors, bool strict_ssl) {
   tls->last_lower_error = TRANSPORT_ERR_OK;
   tls->lower_eof = false;
   memset(tls->iobuf, 0, sizeof(tls->iobuf));
 
-  br_ssl_client_init_full(&tls->client, &tls->x509, anchors->pData, anchors->len);
+  br_ssl_client_init_full(&tls->client, &tls->x509, anchors.data, anchors.length);
 
   if (!strict_ssl) {
     insecure_x509_init(&tls->insecure_x509);
@@ -245,7 +245,7 @@ TransportError transport_wrap_tls(
   Transport *transport,
   Transport inner,
   const char *host,
-  vec_br_x509_trust_anchor *anchors,
+  _Slice<const, br_x509_trust_anchor> anchors,
   bool strict_ssl
 ) {
   TlsData *tls = malloc(sizeof(*tls));

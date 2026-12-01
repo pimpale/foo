@@ -26,6 +26,7 @@
  */
 
 #include "read_trust_anchor.h"
+#include "instances/slice_uint8_t.h"
 #include "fileutils.h"
 #include <bearssl/inc/bearssl_pem.h>
 #include <errno.h>
@@ -33,6 +34,23 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "csu.h"
+
+static void free_trust_anchor(br_x509_trust_anchor *anchor) {
+  free(anchor->dn.data);
+  switch (anchor->pkey.key_type) {
+    case BR_KEYTYPE_RSA:
+      free(anchor->pkey.key.rsa.n);
+      free(anchor->pkey.key.rsa.e);
+      break;
+    case BR_KEYTYPE_EC:
+      free(anchor->pkey.key.ec.q);
+      break;
+    default:
+      break;
+  }
+}
+
 
 // Recognize one complete DER SEQUENCE, independently of the file extension.
 static bool looks_like_der(const uint8_t *buf, size_t len) {
@@ -60,7 +78,7 @@ static bool looks_like_der(const uint8_t *buf, size_t len) {
 }
 
 typedef struct {
-  Vec<uint8_t> bytes;
+  Vec<mut, uint8_t> bytes;
   bool failed;
 } ByteCollector;
 
@@ -90,10 +108,10 @@ certificate_to_trust_anchor(br_x509_trust_anchor *anchor, const uint8_t *der, si
     return READ_TRUST_ANCHOR_ERR_CERTIFICATE;
   }
   ByteCollector dn = {0};
-  if (vec_uint8_t_init(&dn.bytes) != 0) {
+  if (vec_init(&dn.bytes) != 0) {
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
-  defer vec_uint8_t_delete(&dn.bytes);
+  defer vec_delete(&dn.bytes, .drop_vt=NULL);
   br_x509_decoder_context decoder;
   br_x509_decoder_init(&decoder, blob_append, &dn);
   br_x509_decoder_push(&decoder, der, len);
@@ -132,18 +150,18 @@ certificate_to_trust_anchor(br_x509_trust_anchor *anchor, const uint8_t *der, si
   // Transfer the DN allocation; public key bytes above are independent of decoder.
   anchor->dn.data = dn.bytes.pData;
   anchor->dn.len = dn.bytes.len;
-  dn.bytes = (vec_uint8_t){0};
+  dn.bytes = (Vec<mut, uint8_t>){0};
   return READ_TRUST_ANCHOR_ERR_OK;
 }
 
 static ReadTrustAnchorError
-append_certificate(vec_br_x509_trust_anchor *anchors, const uint8_t *der, size_t len) {
+append_certificate(Vec<mut, br_x509_trust_anchor> *anchors, const uint8_t *der, size_t len) {
   br_x509_trust_anchor anchor;
   ReadTrustAnchorError error = certificate_to_trust_anchor(&anchor, der, len);
   if (error != READ_TRUST_ANCHOR_ERR_OK) {
     return error;
   }
-  if (vec_br_x509_trust_anchor_push(anchors, &anchor) != 0) {
+  if (vec_push(anchors, &anchor) != 0) {
     free_trust_anchor(&anchor);
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
@@ -153,15 +171,15 @@ append_certificate(vec_br_x509_trust_anchor *anchors, const uint8_t *der, size_t
 // Adapted decode_pem/read_certificates: buffer only the current certificate,
 // converting directly to anchors instead of retaining a PEM-object list.
 static ReadTrustAnchorError
-decode_pem(vec_br_x509_trust_anchor *anchors, const uint8_t *buf, size_t len) {
+decode_pem(Vec<mut, br_x509_trust_anchor> *anchors, const uint8_t *buf, size_t len) {
   size_t initial_count = anchors->len;
   br_pem_decoder_context decoder;
   br_pem_decoder_init(&decoder);
   ByteCollector object = {0};
-  if (vec_uint8_t_init(&object.bytes) != 0) {
+  if (vec_init(&object.bytes) != 0) {
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
-  defer vec_uint8_t_delete(&object.bytes);
+  defer vec_delete(&object.bytes, .drop_vt=NULL);
   bool in_object = false;
   bool certificate = false;
   bool extra_newline = true;
@@ -185,9 +203,9 @@ decode_pem(vec_br_x509_trust_anchor *anchors, const uint8_t *buf, size_t len) {
           return READ_TRUST_ANCHOR_ERR_PEM;
         }
         const char *name = br_pem_decoder_name(&decoder);
-        certificate = strcmp(name, "CERTIFICATE") == 0 || strcmp(name, "X509 CERTIFICATE") == 0;
+        certificate = strcmp(name, cn"CERTIFICATE") == 0 || strcmp(name, cn"X509 CERTIFICATE") == 0;
         in_object = true;
-        vec_uint8_t_clear(&object.bytes);
+        vec_clear(&object.bytes, .drop_vt=NULL);
         br_pem_decoder_setdest(&decoder, certificate ? blob_append : NULL, &object);
         break;
       }
@@ -220,13 +238,13 @@ decode_pem(vec_br_x509_trust_anchor *anchors, const uint8_t *buf, size_t len) {
                                        : READ_TRUST_ANCHOR_ERR_OK;
 }
 
-ReadTrustAnchorError read_trust_anchors(Vec<br_x509_trust_anchor> *anchors, slice<const, uint8_t> path) {
-  Vec<uint8_t> file;
-  if (vec_uint8_t_init(&file) != 0) {
+ReadTrustAnchorError read_trust_anchors(Vec<mut, br_x509_trust_anchor> *anchors, slice<const, uint8_t> path) {
+  Vec<mut, uint8_t> file;
+  if (vec_init(&file) != 0) {
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
-  defer vec_uint8_t_delete(&file);
-  char* path_asciiz = slice_uint8_t_to_allocated_str(path);
+  defer vec_delete(&file, .drop_vt=NULL);
+  char* path_asciiz = slice_uint8_t_to_allocated_str(csu(path));
   defer free(path_asciiz);
   if (read_file(path_asciiz, &file) != 0) {
     // no file is ok
@@ -244,22 +262,22 @@ ReadTrustAnchorError read_trust_anchors(Vec<br_x509_trust_anchor> *anchors, slic
 const char *readtrustanchor_strerror(ReadTrustAnchorError e) {
   switch (e) {
     case READ_TRUST_ANCHOR_ERR_OK:
-      return "OK";
+      return cn"OK";
     case READ_TRUST_ANCHOR_NOTFOUND:
-      return "NOTFOUND";
+      return cn"NOTFOUND";
     case READ_TRUST_ANCHOR_ERR_INVALID_ARGUMENT:
-      return "INVALID_ARGUMENT";
+      return cn"INVALID_ARGUMENT";
     case READ_TRUST_ANCHOR_ERR_IO:
-      return "IO";
+      return cn"IO";
     case READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY:
-      return "OUT_OF_MEMORY";
+      return cn"OUT_OF_MEMORY";
     case READ_TRUST_ANCHOR_ERR_PEM:
-      return "PEM";
+      return cn"PEM";
     case READ_TRUST_ANCHOR_ERR_CERTIFICATE:
-      return "CERTIFICATE";
+      return cn"CERTIFICATE";
     case READ_TRUST_ANCHOR_ERR_NO_CERTIFICATES:
-      return "NO_CERTIFICATES";
+      return cn"NO_CERTIFICATES";
     case READ_TRUST_ANCHOR_ERR_VERIFICATION_UNSUPPORTED:
-      return "VERIFICATION_UNSUPPORTED";
+      return cn"VERIFICATION_UNSUPPORTED";
   }
 }
