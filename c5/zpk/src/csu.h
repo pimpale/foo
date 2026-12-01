@@ -12,7 +12,7 @@ static slice_uint8_t csu(_Slice<const, uint8_t> in) {
 
 static _Slice<mut, uint8_t> usc(slice_uint8_t in) {
   return {
-    .data=(uint8_t*)in.data,
-    .length=in.len
+    (uint8_t*)in.data,
+    in.len
   };
 }

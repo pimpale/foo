@@ -8,7 +8,7 @@ struct Drop {
 };
 
 forall<type T>
-void drop(T* val, implicit const Drop<T>* drop_vt) {
+static void drop(T* val, implicit const Drop<T>* drop_vt) {
   {auto drop_env, auto drop_fn } = *drop_vt;
   drop_fn(val, drop_env);
 }
