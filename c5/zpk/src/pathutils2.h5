@@ -1,10 +1,11 @@
 #pragma once
 
 #include <stdint.h>
+#include <c5vec/vec.h5>
 
 forall<constness C>
 slice<C, uint8_t> basename2(slice<C, uint8_t> input);
-slice<mut, uint8_t> joinslice2(slice<const, uint8_t> s1, slice<const, uint8_t> s2);
-slice<mut, uint8_t> joinpath_slice2(slice<const, uint8_t> a, slice<const, uint8_t> b);
+Vec<mut, uint8_t> joinslice2(slice<const, uint8_t> s1, slice<const, uint8_t> s2);
+Vec<mut, uint8_t> joinpath_slice2(slice<const, uint8_t> a, slice<const, uint8_t> b);
 char* joinpath_slice_str2(slice<const, uint8_t> a, slice<const, uint8_t> b);
 

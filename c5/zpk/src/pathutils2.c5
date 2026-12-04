@@ -12,7 +12,7 @@ slice<C, uint8_t> basename2(slice<C, uint8_t> input) {
     .length=strlen(c+1)
   };
 }
-slice<mut, uint8_t> joinslice2(slice<const, uint8_t> s1, slice<const, uint8_t> s2) {
+Vec<mut, uint8_t> joinslice2(slice<const, uint8_t> s1, slice<const, uint8_t> s2) {
   size_t nlen = s1.length + s2.length;
   uint8_t *ptr = malloc(nlen);
   if (ptr == NULL) {
@@ -20,14 +20,15 @@ slice<mut, uint8_t> joinslice2(slice<const, uint8_t> s1, slice<const, uint8_t> s
   }
   memcpy(ptr, s1.data, s1.length);
   memcpy(ptr + s1.length, s2.data, s2.length);
-  return {.data = ptr, .length = nlen};
+  return {.pData = ptr, .len = nlen, .cap=nlen};
 }
 
-slice<mut, uint8_t> joinpath_slice2(slice<const, uint8_t> a, slice<const, uint8_t> b) {
+Vec<mut, uint8_t> joinpath_slice2(slice<const, uint8_t> a, slice<const, uint8_t> b) {
     char* out = joinpath_slice_str2(a, b);
     return {
-        .data = (uint8_t*)out,
-        .length = strlen(out)
+        .pData = (uint8_t*)out,
+        .len = strlen(out),
+        .cap = strlen(out)
     };
 }
 

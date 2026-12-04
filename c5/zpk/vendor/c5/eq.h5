@@ -1,0 +1,51 @@
+#pragma once
+
+#include <stdint.h>
+
+forall<type T>
+exists<constness C, type E>
+struct Eq {
+  C E* env;
+  bool (*eq)(const T* v1, const T* v2, C E* env);
+};
+
+forall<type T>
+static bool eq(const T* v1, const T* v2, implicit const Eq<T>* eq_vt) {
+  {auto eq_env, auto eq_fn } = *eq_vt;
+  return eq_fn(v1, v2, eq_env);
+}
+
+
+// some impls for basic ints
+
+static bool eq_uint8_t(const uint8_t* a, const uint8_t* b, const void* env) {
+  return *a == *b;
+}
+
+given const Eq<uint8_t> EQ_UINT8_T = {
+  .env=NULL,
+  .eq=eq_uint8_t,
+};
+
+
+// impl for slice
+mono forall<type T>
+static bool eq_slice(const slice<const, T>* a, const slice<const, T>* b, const Eq<T>* inner_eq) {
+  if(a->length != b->length) {
+    return false;
+  }
+  for(size_t i = 0; i < a->length; i++) {
+    if(!eq(a->data + i, b->data + i, .eq_vt=inner_eq)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+mono forall<type T>
+given const Eq<slice<const, T>> DERIVED_EQ_SLICE(const Eq<T>* inner_eq) {
+  return {
+    .env=inner_eq,
+    .eq=eq_slice<T>
+  };
+}

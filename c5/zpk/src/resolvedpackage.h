@@ -1,8 +1,7 @@
-#ifndef resolvedpackage_h_INCLUDED
-#define resolvedpackage_h_INCLUDED
+#pragma once
 
 #include "instances/slice_uint8_t.h"
-#include "uri.h"
+#include "uri.h5"
 
 typedef struct {
     _Slice<const, uint8_t> entry;
@@ -11,7 +10,7 @@ typedef struct {
 } parsed_package_t;
 
 typedef struct {
-    slice_uint8_t source_uri_storage; // owned
+    Vec<mut, uint8_t> source_uri_storage; // owned
     uri_parse_t source_uri;
     parsed_package_t package;
 
@@ -22,5 +21,3 @@ typedef struct {
 } ResolvedPackage;
 
 void delete_ResolvedPackage(ResolvedPackage* rp);
-
-#endif // resolvedpackage_h_INCLUDED

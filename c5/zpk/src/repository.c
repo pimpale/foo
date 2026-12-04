@@ -14,7 +14,6 @@
 #include "html_a_parser.h"
 #include "http_client.h5"
 #include "instances/llrb_char_ptr_resolvedpackage.h"
-#include "instances/slice_uint8_t.h"
 #include "instances/vec_char_ptr.h"
 #include "instances/vec_slice_uint8_t.h"
 #include "oscompatlayer.h"
@@ -23,10 +22,10 @@
 #include "resolvedpackage.h"
 #include "tcpcompatlayer.h"
 #include "tcpcompatlayer_error.h"
-#include "uri.h"
-#include "csu.h"
+#include "uri.h5"
+#include <c5.h>
 
-bool version_is_greater(_Slice<const, uint8_t> a, _Slice<const, uint8_t> b) {
+bool version_is_greater(slice<const, uint8_t> a, slice<const, uint8_t> b) {
   return apk_version_compare(
            APK_BLOB_PTR_LEN((char *)a.data, a.length),
            APK_BLOB_PTR_LEN((char *)b.data, b.length)
@@ -35,7 +34,7 @@ bool version_is_greater(_Slice<const, uint8_t> a, _Slice<const, uint8_t> b) {
 }
 
 // doesn't allocate
-static _Slice<const, uint8_t> package_version_blob(_Slice<const, uint8_t> entry) {
+static slice<const, uint8_t> package_version_blob(slice<const, uint8_t> entry) {
   const uint8_t *end = entry.data + entry.length;
   for (const uint8_t *vstart_m1 = end; vstart_m1 > entry.data; vstart_m1--) {
     if (*vstart_m1 != '-') {
@@ -56,7 +55,7 @@ static _Slice<const, uint8_t> package_version_blob(_Slice<const, uint8_t> entry)
 static bool package_data(
   parsed_package_t *parsed,
   // path
-  slice_uint8_t path,
+  slice<const, uint8_t> path,
   // .zip, or .uninstalling.zip or something.
   // Will be ignored from the package name
   const char *suffix
@@ -64,7 +63,7 @@ static bool package_data(
   size_t suflen = strlen(suffix);
 
   // get entry
-  parsed->entry = usc(basename_slice(path));
+  parsed->entry = basename_slice(path);
   if (parsed->entry.data == NULL) {
     return false;
   }
@@ -76,16 +75,13 @@ static bool package_data(
   if (memcmp(parsed->entry.data + (parsed->entry.length - suflen), suffix, suflen) != 0) {
     return false;
   }
-  _Slice<const, uint8_t> suffixless = {.data = parsed->entry.data, .length = parsed->entry.length - suflen};
+  slice<const, uint8_t> suffixless = parsed->entry[... parsed->entry.length - suflen];
 
   parsed->version = package_version_blob(suffixless);
   if (parsed->version.data == NULL) {
     return false;
   }
-  parsed->name = (_Slice<const, uint8_t>){
-    .data = parsed->entry.data,
-    .length = parsed->entry.length - (1 + parsed->version.length + suflen)
-  };
+  parsed->name = parsed->entry[... parsed->entry.length - (1 + parsed->version.length + suflen)]
   return true;
 }
 
@@ -94,20 +90,18 @@ typedef struct {
   ErrVal status;
 
   // networking stuff
-  _Slice<const, br_x509_trust_anchor> anchors;
+  slice<const, br_x509_trust_anchor> anchors;
   bool strict_ssl;
 
   // the only owned portion of this struct
   bool initialized;
-  vec_slice_uint8_t package_uris;
+  Vec<mut, vec_slice_uint8_t package_uris;
 } RepositoryCallbackData;
 
 // getting the newest package
-_Forall<constness C>
 static ErrVal resolve_newest_packages(
   llrb_char_ptr_resolvedpackage *resolved_packages,
-  size_t n_repositories,
-  RepositoryCallbackData repositories[],
+  _Slice<mut, RepositoryCallbackData> repositories,
   const struct Vec<const, char*> *packages,
   bool none_is_all,
   _Slice<const, uint8_t> directory
@@ -121,7 +115,7 @@ static ErrVal resolve_newest_packages(
   }
   bool insert_all = none_is_all && (n_packages == 0);
 
-  for (size_t r = 0; r < n_repositories; r++) {
+  for (size_t r = 0; r < repositories.length; r++) {
     if (repositories[r].status != ERR_OK) {
       continue;
     }
@@ -134,7 +128,7 @@ static ErrVal resolve_newest_packages(
       ) {
         return ERR_ALLOCFAIL;
       }
-      if (!parse_uri(br.source_uri_storage, &br.source_uri, true)) {
+      if (!parse_uri(vec_as_slice(&br.source_uri_storage), &br.source_uri, true)) {
         LOG_ERROR_ARGS(
           ERR_LEVEL_DEBUG,
           "resolve newest: %.*s is not a valid URI",
@@ -295,12 +289,12 @@ static void populate_repository(RepositoryCallbackData *r) {
   assert(parse_succeeded);
 
   HttpProtocol protocol;
-  if (slice_uint8_t_eq(repo_uri.scheme, slice_uint8_t_from_str("file:"))) {
+  if (slice_uint8_t_eq(repo_uri.scheme, pu8"file:")) {
     populate_file(r, usc(repo_uri.path));
     return;
-  } else if (slice_uint8_t_eq(repo_uri.scheme, slice_uint8_t_from_str("http:"))) {
+  } else if (eq(repo_uri.scheme, pu8"http:")) {
     protocol = HTTP_PROTOCOL_HTTP;
-  } else if (slice_uint8_t_eq(repo_uri.scheme, slice_uint8_t_from_str("https:"))) {
+  } else if (eq(repo_uri.scheme, pu8"https:")) {
     protocol = HTTP_PROTOCOL_HTTPS;
   } else {
     LOG_ERROR_ARGS(
@@ -318,7 +312,7 @@ static void populate_repository(RepositoryCallbackData *r) {
 
   char *port_asciiz = slice_uint8_t_to_allocated_str(
     repo_uri.has_port ? repo_uri.port
-                      : slice_uint8_t_from_str(protocol == HTTP_PROTOCOL_HTTP ? "80" : "443")
+                      : protocol == HTTP_PROTOCOL_HTTP ? pu8"80" : pu8"443"
   );
   defer free(port_asciiz);
 
@@ -506,12 +500,12 @@ ErrVal resolve_package_paths_installed(
 // network init is lazy till here
 ErrVal resolve_and_fetch_package_paths_repositories(
     llrb_char_ptr_resolvedpackage *resolved_packages,
-    const struct Vec<const, _Slice<const, uint8_t>> *repository_uris,
-    struct Vec<char*> *packages,
-    _Slice<const, uint8_t> cache_directory,
+    slice<const, slice<const, uint8_t>> repository_uris,
+    slice<const, char*> packages,
+    slice<const, uint8_t> cache_directory,
     bool none_is_all,
     bool download,
-    const struct Vec<const, _Slice<const, uint8_t>> *cacert_paths,
+    slice<const, slice<const, uint8_t>> cacert_paths,
     bool strict_ssl
 ) {
   // prepare tcp
@@ -527,18 +521,19 @@ ErrVal resolve_and_fetch_package_paths_repositories(
   }
 
   // prepare tls context
-  vec_br_x509_trust_anchor anchors;
-  vec_br_x509_trust_anchor_init(&anchors);
-  defer vec_br_x509_trust_anchor_delete_and_freeowned(&anchors);
-  for (size_t i = 0; i < vec_len(cacert_paths); i++) {
-    _Slice<const, uint8_t> path = *vec_at(cacert_paths, i);
+  Vec<mut, br_x509_trust_anchor> anchors;
+  vec_init(&anchors);
+  defer vec_drop(&anchors);
+
+  for (size_t i = 0; i < cacert_paths.length; i++) {
+    slice<const, uint8_t> path = cacert_paths[i];
     LOG_ERROR_ARGS(
       ERR_LEVEL_DEBUG,
       "tls setup: reading certificate file %.*s",
       (int)path.length,
       path.data
     );
-    ReadTrustAnchorError e = read_trust_anchors(&anchors, csu(path));
+    ReadTrustAnchorError e = read_trust_anchors(&anchors, path);
     switch (e) {
       case READ_TRUST_ANCHOR_ERR_OK:
         LOG_ERROR_ARGS(

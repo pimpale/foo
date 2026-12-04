@@ -8,22 +8,22 @@ struct ZpkConfiguration {
   // can download files but do not commit transaction to filesystem
   bool download_only;
   // where the packages are going to be installed to (defaults to /)
-  slice<mut, uint8_t> sysroot;
+  Vec<mut, uint8_t> sysroot;
   // the installed package dir
   // defaults to $sysroot/pkg
-  slice<mut, uint8_t> installed_pkgs_path;
+  Vec<mut, uint8_t> installed_pkgs_path;
   // the cached package dir 
   // defautls to $sysroot/pkgcache
-  slice<mut, uint8_t> cached_pkgs_path;
+  Vec<mut, uint8_t> cached_pkgs_path;
   // a list of repositories (in URI format, alongside the context of the path)
-  Vec<mut, slice<mut, uint8_t>> repositories;
+  Vec<mut, Vec<mut, uint8_t>> repositories;
   // See https://man.archlinux.org/man/apk-protected_paths.5.en
   // only supports + for now
-  Vec<mut, slice<mut, uint8_t>> protected_paths;
+  Vec<mut, Vec<mut, uint8_t>> protected_paths;
   // whether to actually verify ssl certificates
   bool strict_ssl;
   // the list of paths to PEM or CRT files. Will be trusted if something exists at that location.
-  Vec<mut, slice<mut, uint8_t>> cacert_paths;
+  Vec<mut, Vec<mut, uint8_t>> cacert_paths;
 };
 
 void delete_zpkconfiguration(ZpkConfiguration *config);

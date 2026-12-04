@@ -1,0 +1,22 @@
+#pragma once
+
+#include <stdint.h>
+#include "c5vec/vec.h5"
+
+// simple uri, not a full implementation
+// here [scheme:] + [//host + [:port]] + [/path]
+typedef struct {
+    bool has_scheme;// always true when call parse_absolute_uri
+    slice<const, uint8_t> scheme;
+    bool has_authority;
+    slice<const, uint8_t> host;
+    bool has_port;
+    slice<const, uint8_t> port;
+    slice<const, uint8_t> path;
+}  uri_parse_t;
+
+
+bool parse_uri(slice<const, uint8_t> input, uri_parse_t* parsed, bool absolute);
+bool encode_uri(Vec<mut, uint8_t> *output, uri_parse_t parsed);
+
+bool resolve_uri_ref(uri_parse_t* parsed_reference, uri_parse_t* parsed_output, Vec<mut, uint8_t> *out);
