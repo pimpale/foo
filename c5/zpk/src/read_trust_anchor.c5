@@ -87,7 +87,7 @@ static void blob_append(void *context, const void *buf, size_t len) {
   if (collector->failed) {
     return;
   }
-  if (vec_pushv(&collector->bytes, buf, len) != 0) {
+  if (vec_pushv(&collector->bytes, ((uint8_t*)buf)[... len]) != 0) {
     collector->failed = true;
   }
 }
@@ -111,7 +111,7 @@ certificate_to_trust_anchor(br_x509_trust_anchor *anchor, const uint8_t *der, si
   if (vec_init(&dn.bytes) != 0) {
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
-  defer vec_delete(&dn.bytes, .drop_vt=NULL);
+  defer vec_delete(&dn.bytes);
   br_x509_decoder_context decoder;
   br_x509_decoder_init(&decoder, blob_append, &dn);
   br_x509_decoder_push(&decoder, der, len);
@@ -179,7 +179,7 @@ decode_pem(Vec<mut, br_x509_trust_anchor> *anchors, const uint8_t *buf, size_t l
   if (vec_init(&object.bytes) != 0) {
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
-  defer vec_delete(&object.bytes, .drop_vt=NULL);
+  defer vec_delete(&object.bytes);
   bool in_object = false;
   bool certificate = false;
   bool extra_newline = true;
@@ -243,7 +243,7 @@ ReadTrustAnchorError read_trust_anchors(Vec<mut, br_x509_trust_anchor> *anchors,
   if (vec_init(&file) != 0) {
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
-  defer vec_delete(&file, .drop_vt=NULL);
+  defer vec_delete(&file);
   char* path_asciiz = slice_uint8_t_to_allocated_str(csu(path));
   defer free(path_asciiz);
   if (read_file(path_asciiz, &file) != 0) {

@@ -1,15 +1,15 @@
-#include "uri.h"
-#include "instances/slice_uint8_t.h"
-#include "instances/vec_uint8_t.h"
-#include "pathutils.h"
+#include "error.h"
+#include "uri.h5"
+#include "pathutils2.h5"
 #include <assert.h>
+#include <c5vec/vec.h5>
 #include <stddef.h>
 #include <stddefer.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
-static bool parse_hostname(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
+static bool parse_hostname(slice<const, uint8_t> input, size_t *pi, uri_parse_t *out) {
   size_t oi = *pi;
   size_t i = oi;
 
@@ -17,8 +17,8 @@ static bool parse_hostname(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
   out->host.data = input.data + oi;
 
 LOOP:
-  for (; i < input.len; i++) {
-    switch (input.data[i]) {
+  for (; i < input.length; i++) {
+    switch (input[i]) {
       case 'a' ... 'z':
       case 'A' ... 'Z':
       case '0' ... '9':
@@ -35,11 +35,11 @@ LOOP:
   }
   // otherwise good
   *pi = i;
-  out->host.len = i - oi;
+  out->host.length = i - oi;
   return true;
 }
 
-static bool parse_ipv6(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
+static bool parse_ipv6(slice<const, uint8_t> input, size_t *pi, uri_parse_t *out) {
   size_t oi = *pi;
   size_t i = oi;
 
@@ -49,10 +49,10 @@ static bool parse_ipv6(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
   };
   enum Ipv6ParseState state = IPV6_STATE_BEGIN;
 
-  for (; i < input.len; i++) {
+  for (; i < input.length; i++) {
     switch (state) {
       case IPV6_STATE_BEGIN:
-        if (input.data[i] == '[') {
+        if (input[i] == '[') {
           state = IPV6_STATE_MIDDLE;
           out->host.data = input.data + i + 1;
         } else {
@@ -60,7 +60,7 @@ static bool parse_ipv6(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
         }
         break;
       case IPV6_STATE_MIDDLE:
-        switch (input.data[i]) {
+        switch (input[i]) {
           // rn we dont care about the internal structure, will do later.
           case 'a' ... 'f':
           case 'A' ... 'F':
@@ -69,7 +69,7 @@ static bool parse_ipv6(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
           case '.':
             break;
           case ']':
-            out->host.len = i - oi - 1;
+            out->host.length = i - oi - 1;
             *pi = i + 1;
             return true;
           default:
@@ -82,7 +82,7 @@ static bool parse_ipv6(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
   return false;
 }
 
-static bool parse_ipv4(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
+static bool parse_ipv4(slice<const, uint8_t> input, size_t *pi, uri_parse_t *out) {
   // we're not yet going to do any checking about the internal structure.
   // just gonna digit and dot it
   size_t oi = *pi;
@@ -92,8 +92,8 @@ static bool parse_ipv4(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
   out->host.data = input.data + oi;
 
 LOOP:
-  for (; i < input.len; i++) {
-    switch (input.data[i]) {
+  for (; i < input.length; i++) {
+    switch (input[i]) {
       case '0' ... '9':
       case '.':
         break;
@@ -107,11 +107,11 @@ LOOP:
   }
   // otherwise good
   *pi = i;
-  out->host.len = i - oi;
+  out->host.length = i - oi;
   return true;
 }
 
-static bool parse_host(slice_uint8_t input, size_t *i, uri_parse_t *out) {
+static bool parse_host(slice<const, uint8_t> input, size_t *i, uri_parse_t *out) {
   if (parse_ipv4(input, i, out)) {
     return true;
   }
@@ -124,7 +124,7 @@ static bool parse_host(slice_uint8_t input, size_t *i, uri_parse_t *out) {
   return false;
 }
 
-static bool parse_port(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
+static bool parse_port(slice<const, uint8_t> input, size_t *pi, uri_parse_t *out) {
   uint16_t num = 0;
   size_t oi = *pi;
   size_t i = oi;
@@ -132,11 +132,11 @@ static bool parse_port(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
   out->port.data = input.data + oi;
 
 LOOP:
-  for (; i < input.len; i++) {
+  for (; i < input.length; i++) {
     uint8_t digit = 0;
-    switch (input.data[i]) {
+    switch (input[i]) {
       case '0' ... '9':
-        digit = input.data[i] - '0';
+        digit = input[i] - '0';
         break;
       default:
         // number ends
@@ -152,15 +152,15 @@ LOOP:
     return false;
   }
   *pi = i;
-  out->port.len = i - oi;
+  out->port.length= i - oi;
   return true;
 }
 
-static bool parse_authority(slice_uint8_t input, size_t *i, uri_parse_t *out) {
+static bool parse_authority(slice<const, uint8_t> input, size_t *i, uri_parse_t *out) {
   size_t oi = *i;
 
   // must begin with //
-  if (!(oi + 1 < input.len && input.data[oi] == '/' && input.data[oi + 1] == '/')) {
+  if (!(oi + 1 < input.length&& input[oi] == '/' && input[oi + 1] == '/')) {
     *i = oi;
     return false;
   }
@@ -170,7 +170,7 @@ static bool parse_authority(slice_uint8_t input, size_t *i, uri_parse_t *out) {
     *i = oi;
     return false;
   }
-  if (*i < input.len && input.data[*i] == ':') {
+  if (*i < input.length&& input[*i] == ':') {
     out->has_port = true;
     (*i)++;
 
@@ -182,18 +182,18 @@ static bool parse_authority(slice_uint8_t input, size_t *i, uri_parse_t *out) {
   return true;
 }
 
-static bool parse_scheme(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
+static bool parse_scheme(slice<const, uint8_t> input, size_t *pi, uri_parse_t *out) {
   size_t oi = *pi;
   size_t i = oi;
 
   out->scheme.data = input.data + oi;
 
   bool saw_colon = false;
-  for (; i < input.len; i++) {
+  for (; i < input.length; i++) {
     if (saw_colon) {
       break;
     }
-    switch (input.data[i]) {
+    switch (input[i]) {
       case 'a' ... 'z':
         break;
       case ':':
@@ -208,20 +208,20 @@ static bool parse_scheme(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
   }
   // otherwise good
   *pi = i;
-  out->scheme.len = i - oi;
+  out->scheme.length= i - oi;
   return true;
 }
 
 // rest of the thing till we hit a space or newline idk
-static bool parse_path(slice_uint8_t input, size_t *pi, uri_parse_t *out) {
+static bool parse_path(slice<const, uint8_t> input, size_t *pi, uri_parse_t *out) {
   size_t oi = *pi;
   size_t i = oi;
 
   out->path.data = input.data + oi;
 
 LOOP:
-  for (; i < input.len; i++) {
-    switch (input.data[i]) {
+  for (; i < input.length; i++) {
+    switch (input[i]) {
       case ' ':
       case '\t':
       case '\n':
@@ -234,11 +234,11 @@ LOOP:
 
   // path may be zero length
   *pi = i;
-  out->path.len = i - oi;
+  out->path.length= i - oi;
   return true;
 }
 
-static bool parse_uri_internal(slice_uint8_t input, size_t *i, uri_parse_t *out) {
+static bool parse_uri_internal(slice<const, uint8_t> input, size_t *i, uri_parse_t *out) {
   size_t oi = *i;
   // may or may not have scheme
   if (parse_scheme(input, i, out)) {
@@ -258,7 +258,7 @@ static bool parse_uri_internal(slice_uint8_t input, size_t *i, uri_parse_t *out)
   return true;
 }
 
-bool parse_uri(slice_uint8_t input, uri_parse_t *out, bool absolute) {
+bool parse_uri(slice<const, uint8_t> input, uri_parse_t *out, bool absolute) {
   *out = (uri_parse_t){};
   size_t i = 0;
   bool success = parse_uri_internal(input, &i, out);
@@ -268,42 +268,30 @@ bool parse_uri(slice_uint8_t input, uri_parse_t *out, bool absolute) {
   return success;
 }
 
-bool encode_uri(slice_uint8_t *output, uri_parse_t parsed) {
-  vec_uint8_t out;
-  if (vec_uint8_t_init(&out) != VEC_ERR_OK) {
-    return false;
-  }
-  defer vec_uint8_t_delete(&out);
-
-  if (vec_uint8_t_pushv(&out, parsed.scheme.data, parsed.scheme.len) != VEC_ERR_OK) {
+bool encode_uri(Vec<mut, uint8_t> *out, uri_parse_t parsed) {
+  if (vec_pushv(out, parsed.scheme) != VEC_ERR_OK) {
     return false;
   }
   if (parsed.has_authority) {
-    if (vec_uint8_t_pushv(&out, (const uint8_t *)"//", 2) != VEC_ERR_OK) {
+    if (vec_pushv(out, "//") != VEC_ERR_OK) {
       return false;
     }
-    if (vec_uint8_t_pushv(&out, parsed.host.data, parsed.host.len) != VEC_ERR_OK) {
+    if (vec_pushv(out, parsed.host) != VEC_ERR_OK) {
       return false;
     }
     if (parsed.has_port) {
-      uint8_t c = ':';
-      if (vec_uint8_t_push(&out, &c) != VEC_ERR_OK) {
+      if (vec_pushv(out, ":") != VEC_ERR_OK) {
         return false;
       }
-      if (vec_uint8_t_pushv(&out, parsed.port.data, parsed.port.len) != VEC_ERR_OK) {
+      if (vec_pushv(out, parsed.port) != VEC_ERR_OK) {
         return false;
       }
     }
   }
 
-  if (vec_uint8_t_pushv(&out, parsed.path.data, parsed.path.len) != VEC_ERR_OK) {
+  if (vec_pushv(out, parsed.path) != VEC_ERR_OK) {
     return false;
   }
-  // transfer ownership to the slice
-  output->data = out.pData;
-  output->len = out.len;
-  out.pData = NULL;
-  out.len = 0;
   return true;
 }
 
@@ -387,7 +375,7 @@ bool encode_uri(slice_uint8_t *output, uri_parse_t parsed) {
 //       interoperability failure if the query component contains the
 //       strings "/../" or "/./".
 
-static void drop_segment(vec_uint8_t *o) {
+static void drop_segment(Vec<mut, uint8_t> *o) {
   while (o->len > 0) {
     o->len--;
     if (o->pData[o->len] == '/') {
@@ -396,14 +384,11 @@ static void drop_segment(vec_uint8_t *o) {
   }
 }
 
-static bool normalize_uri_path(slice_uint8_t *in, slice_uint8_t *out) {
-  vec_uint8_t o;
-  vec_uint8_t_init_cap(&o, in->len);
-
+static bool normalize_uri_path(slice<const, uint8_t> in, Vec<mut, uint8_t> *o) {
   size_t i = 0;
-  while (i < in->len) {
-    size_t rem = in->len - i;
-    uint8_t *p = in->data + i;
+  while (i < in.length) {
+    size_t rem = in.length - i;
+    const uint8_t *p = in.data + i;
     // A
     if (rem >= 2 && memcmp(p, "./", 2) == 0) {
       i += 2;
@@ -414,16 +399,16 @@ static bool normalize_uri_path(slice_uint8_t *in, slice_uint8_t *out) {
     else if (rem >= 3 && memcmp(p, "/./", 3) == 0) {
       i += 2;
     } else if (rem == 2 && memcmp(p, "/.", 2) == 0) {
-      vec_uint8_t_pushv(&o, (uint8_t *)"/", 1);
+      vec_pushv(o, "/");
       break;
     }
     // C
     else if (rem >= 4 && memcmp(p, "/../", 4) == 0) {
-      drop_segment(&o);
+      drop_segment(o);
       i += 3;
     } else if (rem == 3 && memcmp(p, "/..", 3) == 0) {
-      drop_segment(&o);
-      vec_uint8_t_pushv(&o, (uint8_t *)"/", 1);
+      drop_segment(o);
+      vec_pushv(o, "/");
       break;
     }
     // D
@@ -437,43 +422,50 @@ static bool normalize_uri_path(slice_uint8_t *in, slice_uint8_t *out) {
       while (n < rem && p[n] != '/') {
         n++;
       }
-      vec_uint8_t_pushv(&o, p, n);
+      vec_pushv(o, p[...n]);
       i += n;
     }
   }
-  *out = (slice_uint8_t){.data = o.pData, .len = o.len};
   return true;
 }
 
 static bool
-resolve_path(slice_uint8_t *base, bool base_has_authority, slice_uint8_t *ref, slice_uint8_t *out) {
-  if (ref->len == 0) {
-    return slice_uint8_t_dup(base, out) == SLICE_ERR_OK;
-  } else if (ref->data[0] == '/') {
+resolve_path(slice<const, uint8_t> base, bool base_has_authority, slice<const, uint8_t> ref, Vec<mut, uint8_t> *out) {
+  if (ref.length == 0) {
+    return vec_pushv(out, base) == VEC_ERR_OK;
+  } else if (ref[0] == '/') {
     return normalize_uri_path(ref, out);
   } else {
-    slice_uint8_t merged;
-    if (base_has_authority && base->len == 0) {
-      merged = joinpath_slice(slice_uint8_t_from_str("/"), *ref);
+    slice<const, uint8_t> merged;
+    if (base_has_authority && base.length == 0) {
+      merged = joinpath_slice2("/", ref);
     } else {
-      slice_uint8_t base_prefix = {};
-      for (size_t i_r = base->len; i_r > 0; i_r--) {
-        size_t i = base->len - i_r;
-        if (base->data[i] == '/') {
-          base_prefix = (slice_uint8_t){.data = base->data, .len = i + 1};
+      slice<const, uint8_t> base_prefix = {};
+      for (size_t i_r = base.length; i_r > 0; i_r--) {
+        size_t i = base.length - i_r;
+        if (base[i] == '/') {
+          base_prefix = base[...i+1];
         }
       }
-      merged = joinslice(base_prefix, *ref);
+      merged = joinslice2(base_prefix, ref);
     }
-    defer free(merged.data);
-    return normalize_uri_path(&merged, out);
+    defer free((void*)merged.data);
+    return normalize_uri_path(merged, out);
   }
 }
 
-bool resolve_uri_ref(uri_parse_t *base, uri_parse_t *ref, slice_uint8_t *output) {
+bool resolve_uri_ref(uri_parse_t *base, uri_parse_t *ref, Vec<mut, uint8_t> *output) {
   assert(base->has_scheme);
 
   uri_parse_t out;
+
+  Vec<mut, uint8_t> out_path_owned;
+  if(vec_init(&out_path_owned) != VEC_ERR_OK) {
+    LOG_ERROR(ERR_LEVEL_FATAL, "out of memory");
+    PANIC();
+  }
+  defer vec_delete(&out_path_owned);
+
   if (ref->has_scheme) {
     out.has_scheme = true;
     out.scheme = ref->scheme;
@@ -481,7 +473,7 @@ bool resolve_uri_ref(uri_parse_t *base, uri_parse_t *ref, slice_uint8_t *output)
     out.host = ref->host;
     out.has_port = ref->has_port;
     out.port = ref->port;
-    normalize_uri_path(&ref->path, &out.path);
+    vec_pushv(&out_path_owned, ref->path);
   } else if (ref->has_authority) {
     out.has_scheme = true;
     out.scheme = base->scheme;
@@ -489,7 +481,7 @@ bool resolve_uri_ref(uri_parse_t *base, uri_parse_t *ref, slice_uint8_t *output)
     out.host = ref->host;
     out.has_port = ref->has_port;
     out.port = ref->port;
-    normalize_uri_path(&ref->path, &out.path);
+    normalize_uri_path(ref->path, &out_path_owned);
   } else {
     out.has_scheme = true;
     out.scheme = base->scheme;
@@ -497,13 +489,11 @@ bool resolve_uri_ref(uri_parse_t *base, uri_parse_t *ref, slice_uint8_t *output)
     out.host = base->host;
     out.has_port = base->has_port;
     out.port = base->port;
-    if (!resolve_path(&base->path, base->has_authority, &ref->path, &out.path)) {
+    if (!resolve_path(base->path, base->has_authority, ref->path, &out_path_owned)) {
       return false;
     }
   }
-  defer {
-    free(out.path.data);
-  }
+  out.path = vec_as_slice(&out_path_owned);
 
   return encode_uri(output, out);
 }

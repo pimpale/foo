@@ -1,6 +1,8 @@
 #pragma once
 
-#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
 #include <c5/drop.h5>
 
 enum VecError {
@@ -16,62 +18,6 @@ struct Vec {
 };
 
 mono forall<type T>
-VecError vec_init(Vec<mut, T> *vec);
-
-mono forall<type T>
-VecError vec_init_cap(Vec<mut, T> *vec, size_t cap);
-
-mono forall<type T>
-void vec_delete(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt);
-
-mono forall<type T>
-VecError vec_push(Vec<mut, T> *vec, const T *src);
-
-mono forall<type T>
-VecError vec_pushv(Vec<mut, T> *vec, const T *src, size_t n);
-
-mono forall<type T>
-VecError vec_append(Vec<mut, T> *vec, const Vec<const, T> *src);
-
-mono forall<type T>
-void vec_pop(Vec<mut, T> *vec, T *dest);
-
-mono forall<type T>
-void vec_get(const Vec<const, T> *vec, size_t i, T *dest);
-
-mono forall<constness C, type T>
-C T *vec_at(const Vec<C, T> *vec, size_t i);
-
-// swaps i with the last element and then pops, deleting the data
-mono forall<type T>
-void vec_swap_and_pop(Vec<mut, T> *vec, size_t i, T* out);
-
-mono forall<type T>
-void vec_clear(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt);
-
-mono forall<type T>
-size_t vec_len(const Vec<const, T> *vec);
-
-mono forall<type T>
-given Drop<Vec<mut, T>> DERIVED_DROP_VEC(const Drop<T>* inner_vt) {
-  return {
-    .env = inner_vt,
-    .drop = vec_delete<T>
-  };
-}
-
-
-
-#include <stdlib.h>
-#include <string.h>
-#include <assert.h>
-
-mono forall<type T>
-VecError vec_init(Vec<mut, T> *vec) {
-  return vec_init_cap(vec, 16);
-}
-
-mono forall<type T>
 VecError vec_init_cap(Vec<mut, T> *vec, size_t cap) {
   vec->len = 0;
   vec->cap = cap;
@@ -84,18 +30,18 @@ VecError vec_init_cap(Vec<mut, T> *vec, size_t cap) {
 }
 
 mono forall<type T>
-VecError vec_push(Vec<mut, T> *vec, const T *src) {
-  return vec_pushv(vec, src, 1); 
+VecError vec_init(Vec<mut, T> *vec) {
+  return vec_init_cap(vec, 16);
 }
 
 mono forall<type T>
-VecError vec_pushv(Vec<mut, T> *vec, const T *src, size_t len) {
-  if (len == 0) {
+VecError vec_pushv(Vec<mut, T> *vec, slice<const, T> src) {
+  if (src.length == 0) {
     return VEC_ERR_OK;
   }
-  if (vec->len + len > vec->cap) {
+  if (vec->len + src.length > vec->cap) {
     size_t newcap = vec->cap;
-    while (vec->len + len > newcap) {
+    while (vec->len + src.length > newcap) {
       newcap *= 2;
     }
     void* grown = realloc(vec->pData, newcap * sizeof(T));
@@ -105,15 +51,24 @@ VecError vec_pushv(Vec<mut, T> *vec, const T *src, size_t len) {
     vec->pData = grown;
     vec->cap = newcap;
   }
-  memcpy(&vec->pData[vec->len], src, len * sizeof(T));
-  vec->len += len;
+  memcpy(&vec->pData[vec->len], src.data, src.length * sizeof(T));
+  vec->len += src.length;
   return VEC_ERR_OK;
 }
 
 mono forall<type T>
-VecError vec_append(Vec<mut, T> *vec, const Vec<const, T> *src) {
-  return vec_pushv(vec, src->pData, src->len);
+VecError vec_push(Vec<mut, T> *vec, const T *src) {
+  return vec_pushv(vec, src[...1]); 
 }
+
+mono forall<type T>
+VecError vec_from_slice(Vec<mut, T> *vec, slice<const, T> in) {
+  if(vec_init_cap(vec, in.length) != VEC_ERR_OK) {
+    return VEC_ERR_OUT_OF_MEMORY;
+  }
+  return vec_pushv(vec, in);
+}
+
 
 mono forall<type T>
 void vec_pop(Vec<mut, T> *vec, T *dest) {
@@ -124,8 +79,11 @@ void vec_pop(Vec<mut, T> *vec, T *dest) {
 
 mono forall<type T>
 void vec_clear(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt) {  
-  for(size_t i = 0; i < vec->len; i++) {
-    drop(&vec->pData[i]);
+  { .drop = auto drop_fn } = *drop_vt;
+  if(drop_fn != NULL) {
+    for(size_t i = 0; i < vec->len; i++) {
+      drop(&vec->pData[i]);
+    }
   }
   vec->len = 0; 
 }
@@ -142,6 +100,11 @@ C T *vec_at(const Vec<C, T> *vec, size_t i) {
   return &vec->pData[i];
 }
 
+mono forall<constness C, type T>
+slice<C, T> vec_as_slice(const Vec<C, T> *vec) {
+  return {vec->pData, vec->len};
+}
+
 mono forall<type T>
 void vec_swap_and_pop(Vec<mut, T> *vec, size_t i, T* out) {
   assert(vec->len > 0);
@@ -155,7 +118,20 @@ mono forall<type T>
 size_t vec_len(const Vec<const, T> *vec) { return vec->len; }
 
 mono forall<type T>
-void vec_delete(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt) {
+void vec_drop(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt) {
   vec_clear(vec);
   free(vec->pData);
+}
+
+forall<type T>
+void vec_delete(Vec<mut, T> *vec) {
+  free(vec->pData);
+}
+
+mono forall<type T>
+given Drop<Vec<mut, T>> DERIVED_DROP_VEC(const Drop<T>* inner_vt) {
+  return {
+    .env = inner_vt,
+    .drop = vec_drop<T>
+  };
 }
