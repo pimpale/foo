@@ -49,13 +49,6 @@ typedef struct {
 
 void delete_fsop(FsOp *o);
 
-static void drop_fsop_shim(FsOp *o, void* idc) {
-  delete_fsop(o);
-}
-
-given Drop<FsOp> DROP_FSOP = {
-  .env=NULL,
-  .drop=drop_fsop_shim
-};
+extern given const Drop<FsOp> DROP_FSOP;
 
 #endif // fsop_h_INCLUDED

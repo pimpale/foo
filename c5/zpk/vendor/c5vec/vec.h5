@@ -124,7 +124,7 @@ void vec_drop(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt) {
 }
 
 forall<type T>
-void vec_delete(Vec<mut, T> *vec) {
+static void vec_delete(Vec<mut, T> *vec) {
   free(vec->pData);
 }
 

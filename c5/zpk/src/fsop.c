@@ -26,3 +26,12 @@ void delete_fsop(FsOp *o) {
     break;
   }
 }
+
+static void drop_fsop_shim(FsOp *o, void* idc) {
+  delete_fsop(o);
+}
+
+extern const Drop<FsOp> DROP_FSOP = {
+  .env=NULL,
+  .drop=drop_fsop_shim
+};

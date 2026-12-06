@@ -36,7 +36,7 @@
 #include <string.h>
 #include "csu.h"
 
-void free_trust_anchor(br_x509_trust_anchor *anchor, void* idk) {
+static void free_trust_anchor(br_x509_trust_anchor *anchor, void* idk) {
   free(anchor->dn.data);
   switch (anchor->pkey.key_type) {
     case BR_KEYTYPE_RSA:
@@ -50,6 +50,11 @@ void free_trust_anchor(br_x509_trust_anchor *anchor, void* idk) {
       break;
   }
 }
+
+extern given const Drop<br_x509_trust_anchor> DROP_BR_X509_TRUST_ANCHOR = {
+  .env = NULL,
+  .drop=free_trust_anchor
+};
 
 // Recognize one complete DER SEQUENCE, independently of the file extension.
 static bool looks_like_der(const uint8_t *buf, size_t len) {

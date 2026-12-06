@@ -15,11 +15,11 @@ static void drop(T* val, implicit const Drop<T>* drop_vt) {
 }
 
 // trivial drop for copyable types
-given const Drop<int8_t> DROP_INT8_T = { .env = NULL, .drop = NULL };
-given const Drop<uint8_t> DROP_UINT8_T = { .env = NULL, .drop = NULL };
-given const Drop<int16_t> DROP_INT16_T = { .env = NULL, .drop = NULL };
-given const Drop<uint16_t> DROP_UINT16_T = { .env = NULL, .drop = NULL };
-given const Drop<int32_t> DROP_INT32_T = { .env = NULL, .drop = NULL };
-given const Drop<uint32_t> DROP_UINT32_T = { .env = NULL, .drop = NULL };
-given const Drop<int64_t> DROP_INT64_T = { .env = NULL, .drop = NULL };
-given const Drop<uint64_t> DROP_UINT64_T = { .env = NULL, .drop = NULL };
+given static const Drop<int8_t> DROP_INT8_T = { .env = NULL, .drop = NULL };
+given static const Drop<uint8_t> DROP_UINT8_T = { .env = NULL, .drop = NULL };
+given static const Drop<int16_t> DROP_INT16_T = { .env = NULL, .drop = NULL };
+given static const Drop<uint16_t> DROP_UINT16_T = { .env = NULL, .drop = NULL };
+given static const Drop<int32_t> DROP_INT32_T = { .env = NULL, .drop = NULL };
+given static const Drop<uint32_t> DROP_UINT32_T = { .env = NULL, .drop = NULL };
+given static const Drop<int64_t> DROP_INT64_T = { .env = NULL, .drop = NULL };
+given static const Drop<uint64_t> DROP_UINT64_T = { .env = NULL, .drop = NULL };

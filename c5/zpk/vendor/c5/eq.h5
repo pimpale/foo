@@ -22,7 +22,7 @@ static bool eq_uint8_t(const uint8_t* a, const uint8_t* b, const void* env) {
   return *a == *b;
 }
 
-given const Eq<uint8_t> EQ_UINT8_T = {
+given static const Eq<uint8_t> EQ_UINT8_T = {
   .env=NULL,
   .eq=eq_uint8_t,
 };
@@ -43,7 +43,7 @@ static bool eq_slice(const slice<const, T>* a, const slice<const, T>* b, const E
 }
 
 mono forall<type T>
-given const Eq<slice<const, T>> DERIVED_EQ_SLICE(const Eq<T>* inner_eq) {
+given static const Eq<slice<const, T>> DERIVED_EQ_SLICE(const Eq<T>* inner_eq) {
   return {
     .env=inner_eq,
     .eq=eq_slice<T>
