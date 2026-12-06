@@ -1,12 +1,13 @@
-#include "pathutils.h"
+#include "pathutils.h5"
 #include <assert.h>
 #include <stddefer.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <c5.h>
+
 
 #include "error.h"
-#include "instances/slice_uint8_t.h"
 #include "oscompatlayer.h"
 
 // allocates a new string with the tilde expanded to the user's home directory,
@@ -115,22 +116,11 @@ bool endswith(const char *str, const char *suffix) {
 
 // returns the last part of the path
 // the path MUST be absolute
-char *basename_m(char *input) {
+forall<constness C>
+C char *basename(C char *input) {
   char *c = strrchr(input, '/');
   assert(c != NULL);
   return c + 1;
-}
-
-// returns the last part of the path
-// the path MUST be absolute
-slice_uint8_t basename_slice(slice_uint8_t basename) {
-  for (size_t i_r = 0; i_r < basename.len; i_r++) {
-    size_t i = basename.len - i_r - 1;
-    if (basename.data[i] == '/') {
-      return (slice_uint8_t){.data = basename.data + i + 1, .len = i_r};
-    }
-  }
-  return (slice_uint8_t){};
 }
 
 char *joinstr2(const char *s1, const char *s2) {
@@ -147,16 +137,6 @@ char *joinstr2(const char *s1, const char *s2) {
   return result;
 }
 
-slice_uint8_t joinslice(slice_uint8_t s1, slice_uint8_t s2) {
-  size_t nlen = s1.len + s2.len;
-  uint8_t *ptr = malloc(nlen);
-  if (ptr == NULL) {
-    return (slice_uint8_t){};
-  }
-  memcpy(ptr, s1.data, s1.len);
-  memcpy(ptr + s1.len, s2.data, s2.len);
-  return (slice_uint8_t){.data = ptr, .len = nlen};
-}
 
 char *joinpath(const char *s1, const char *s3) {
   if (endswith(s1, "/")) {
@@ -199,25 +179,52 @@ const char *maybesep(const char *in) {
   return endswith(in, "/") ? "" : "/";
 }
 
-slice_uint8_t joinpath_slice(slice_uint8_t a, slice_uint8_t b) {
-  // could probably save a byte here
-  return slice_uint8_t_from_str(joinpath_slice_str(a, b));
+
+forall<constness C>
+slice<C, uint8_t> basename_slice(slice<C, uint8_t> input) {
+  char *c = strrchr((char*)input.data, '/');
+  assert(c != NULL);
+  return {
+    .data=(C uint8_t*)c + 1,
+    .length=strlen(c+1)
+  };
+}
+Vec<mut, uint8_t> joinslice(slice<const, uint8_t> s1, slice<const, uint8_t> s2) {
+  size_t nlen = s1.length + s2.length;
+  uint8_t *ptr = malloc(nlen);
+  if (ptr == NULL) {
+    return {};
+  }
+  memcpy(ptr, s1.data, s1.length);
+  memcpy(ptr + s1.length, s2.data, s2.length);
+  return {.pData = ptr, .len = nlen, .cap=nlen};
 }
 
-char *joinpath_slice_str(slice_uint8_t a, slice_uint8_t b) {
+Vec<mut, uint8_t> joinpath_slice(slice<const, uint8_t> a, slice<const, uint8_t> b) {
+    char* out = joinpath_slice_str2(a, b);
+    return {
+        .pData = (uint8_t*)out,
+        .len = strlen(out),
+        .cap = strlen(out)
+    };
+}
+
+
+char* joinpath_slice_str(slice<const, uint8_t> a, slice<const, uint8_t> b) {
   size_t seplen;
-  if (a.len > 0 && a.data[a.len - 1] == '/') {
+  if (a.length > 0 && a.data[a.length - 1] == '/') {
     seplen = 0;
   } else {
     seplen = 1;
   }
-  char *out = malloc(a.len + seplen + b.len + 1);
+  char *out = malloc(a.length + seplen + b.length + 1);
   assert(out != NULL);
-  memcpy(out, a.data, a.len);
+  memcpy(out, a.data, a.length);
   if (seplen == 1) {
-    out[a.len] = '/';
+    out[a.length] = '/';
   }
-  memcpy(out + a.len + seplen, b.data, b.len);
-  out[a.len + seplen + b.len] = '\0';
+  memcpy(out + a.length + seplen, b.data, b.length);
+  out[a.length + seplen + b.length] = '\0';
   return out;
 }
+

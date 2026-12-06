@@ -1,6 +1,6 @@
 #include "error.h"
 #include "uri.h5"
-#include "pathutils2.h5"
+#include "pathutils.h5"
 #include <assert.h>
 #include <c5vec/vec.h5>
 #include <stddef.h>

@@ -1,0 +1,24 @@
+#pragma once
+
+#include <stdint.h>
+#include <c5vec/vec.h5>
+
+char *expandtilde(const char *input);
+char *normalize(const char *path);
+
+forall<constness C>
+C char *basename(C char *input);
+
+forall<constness C>
+slice<C, uint8_t> basename_slice(slice<C, uint8_t> input);
+
+bool startswith(const char *str, const char *prefix);
+bool endswith(const char *str, const char *suffix);
+
+char *joinstr2(const char *s1, const char *s2);
+Vec<mut, uint8_t> joinslice2(slice<const, uint8_t> s1, slice<const, uint8_t> s2);
+char *joinpath(const char *s1, const char* s2);
+Vec<mut, uint8_t> joinpath_slice(slice<const, uint8_t> a, slice<const, uint8_t> b);
+char* joinpath_slice_str(slice<const, uint8_t> a, slice<const, uint8_t> b);
+char *replacesuf(const char *input, const char* oldsuf, const char* newsuf);
+const char* maybesep(const char* in);

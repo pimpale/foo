@@ -13,7 +13,7 @@
 #include "instances/slice_uint8_t.h"
 #include "instances/vec_char_ptr.h"
 #include "oscompatlayer.h"
-#include "pathutils.h"
+#include "pathutils.h5"
 #include "repository.h5"
 #include "csu.h"
 

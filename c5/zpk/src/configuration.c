@@ -4,11 +4,9 @@
 #include "instances/slice_uint8_t.h"
 #include "instances/vec_slice_uint8_t.h"
 #include "oscompatlayer.h"
-#include "pathutils.h"
+#include "pathutils.h5"
 #include "uri.h5"
-#include "csu.h"
 #include <asprintf/asprintf.h>
-#include "pathutils2.h5"
 #include <c5/eq.h5>
 #include <c5vec/vec.h5>
 #include <errno.h>
@@ -565,11 +563,11 @@ static void resolve_configuration(
   }
 
   if (config->installed_pkgs_path.pData == NULL) {
-    config->installed_pkgs_path = joinpath_slice2(vec_as_slice(&config->sysroot), pu8"pkg");
+    config->installed_pkgs_path = joinpath_slice(vec_as_slice(&config->sysroot), pu8"pkg");
   }
 
   if (config->cached_pkgs_path.pData == NULL) {
-    config->cached_pkgs_path = joinpath_slice2(vec_as_slice(&config->sysroot), pu8"pkgcache");
+    config->cached_pkgs_path = joinpath_slice(vec_as_slice(&config->sysroot), pu8"pkgcache");
   }
 }
 

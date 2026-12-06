@@ -2,18 +2,18 @@
 
 #include "error.h"
 #include "index.h"
-#include "instances/vec_fsop.h"
+#include "fsop.h5"
 #include "instances/vec_mz_zip_archive_ptr.h"
 #include <c5vec/vec.h5>
 
 void fsops_emit_mkdir(
   // for logging only
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership of path
   char *path,
   // appends to this
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 );
@@ -21,32 +21,32 @@ void fsops_emit_mkdir(
 void fsops_emit_install(
   // logging only
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership
   char *path,
   FileClaim claim,
   mz_zip_archive *zip,
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 );
 ErrVal fsops_emit_mkdir_p( // logging only
     const char *op,  
-    slice_uint8_t pkg,
+    slice<const, uint8_t> pkg,
     // takes ownership
     char *path,
     // file index op
-    vec_fsop *fsops,
+     Vec<mut, FsOp>*fsops,
     // simulates the behavior in fileindex
     FileIndex *index);
 
 void fsops_emit_rm(
   // logging only
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership
   char *path,
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 );
@@ -54,41 +54,41 @@ void fsops_emit_rm(
 void fsops_emit_rmdir(
   // logging only
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership
   char *path,
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 );
 
 void fsops_emit_mv(
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   char *from,
   char *to,
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 );
 
 void fsops_emit_cp(
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   char *from,
   char *to,
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 );
 
 ErrVal fsops_emit_rm_rf(
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership
   char *path,
   // appends to this
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 );
@@ -97,9 +97,9 @@ ErrVal fsops_emit_install_package(
   // install can be called as either a "fix", or "install" operation
   const char *op,
   // the package
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // appends to this if the operation would succeed
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // fsops refer to indexes in the zips. appends to this if the operation
   // would succeed
   vec_mz_zip_archive_ptr *zips,
@@ -118,9 +118,9 @@ ErrVal fsops_emit_install_package(
 ErrVal fsops_emit_uninstall_package(
   const char *op,
   // the package
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // appends to this if the operation would succeed
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // file index (for file conflict identification)
   FileIndex *index,
   // zip file to uninstall
@@ -133,7 +133,7 @@ ErrVal fsops_emit_uninstall_package(
 
 void execute_fsops(
   // executes these
-  vec_fsop *fsops,
+   Vec<mut, FsOp>*fsops,
   // don't actually change fs
   const bool dry_run
 );

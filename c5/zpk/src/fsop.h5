@@ -3,6 +3,7 @@
 
 #include "miniz/miniz.h"
 #include <stdint.h>
+#include "c5/drop.h5"
 
 typedef enum {
   FSOP_RENAME,
@@ -47,5 +48,14 @@ typedef struct {
 } FsOp;
 
 void delete_fsop(FsOp *o);
+
+static void drop_fsop_shim(FsOp *o, void* idc) {
+  delete_fsop(o);
+}
+
+given Drop<FsOp> DROP_FSOP = {
+  .env=NULL,
+  .drop=drop_fsop_shim
+};
 
 #endif // fsop_h_INCLUDED

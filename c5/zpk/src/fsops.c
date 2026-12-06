@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <c5.h>
 #include <errno.h>
 #include <stddefer.h>
 #include <stdio.h>
@@ -18,12 +19,12 @@
 #include "instances/vec_mz_zip_archive_ptr.h"
 #include "miniz/miniz.h"
 #include "oscompatlayer.h"
-#include "pathutils.h"
+#include "pathutils.h5"
 
 // logging is mandatory here
-void execute_fsops(vec_fsop *fsops, const bool dry_run) {
-  for (size_t i = 0; i < fsops->len; i++) {
-    FsOp *o = vec_fsop_at(fsops, i);
+void execute_fsops(Vec<mut, FsOp> *fsops, const bool dry_run) {
+  for (size_t i = 0; i < vec_len(fsops); i++) {
+    FsOp *o = vec_at(fsops, i);
     switch (o->kind) {
 
       case FSOP_RENAME:
@@ -224,7 +225,8 @@ static ErrVal compute_match_status(
   return ERR_OK;
 }
 
-static bool in_protected_paths(const struct Vec<const, _Slice<const, uint8_t>> *protected_paths, char *path) {
+static bool
+in_protected_paths(const Vec<const, slice<const, uint8_t>> *protected_paths, char *path) {
   // TODO: implement this
   return false;
 }
@@ -232,18 +234,18 @@ static bool in_protected_paths(const struct Vec<const, _Slice<const, uint8_t>> *
 void fsops_emit_mkdir(
   // for logging only
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership of path
   char *path,
   // appends to this
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 ) {
-  FsOp o = {.op = op, .pkg = slice_uint8_t_to_allocated_str(pkg)};
+  FsOp o = {.op = op, .pkg = slice_to_str(pkg)};
   o.kind = FSOP_MKDIR;
   o.mkdir.path = path;
-  vec_fsop_push(fsops, &o);
+  vec_push(fsops, &o);
 
   FileStatus *status = fileindex_status_or_default(index, path, NULL);
   status->changed_during_transaction = true;
@@ -253,13 +255,13 @@ void fsops_emit_mkdir(
 void fsops_emit_install(
   // for logging only
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership of path
   char *path,
   FileClaim claim,
   mz_zip_archive *zip,
   // appends to this
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 ) {
@@ -267,13 +269,13 @@ void fsops_emit_install(
   if (claim.is_directory) {
     fsops_emit_mkdir(op, pkg, path, fsops, index);
   } else {
-    FsOp o = {.op = op, .pkg = slice_uint8_t_to_allocated_str(pkg)};
+    FsOp o = {.op = op, .pkg = slice_to_str(pkg)};
     o.kind = FSOP_CREATEFILE;
     o.createfile.path = path;
     o.createfile.file_index = claim.file_index;
     o.createfile.zip = zip;
 
-    vec_fsop_push(fsops, &o);
+    vec_push(fsops, &o);
 
     // update filestatus
     FileStatus *status = fileindex_status_or_default(index, path, NULL);
@@ -285,16 +287,17 @@ void fsops_emit_install(
 }
 
 ErrVal fsops_emit_mkdir_p(
-   // logging only
-    const char *op, 
-    // package
-    slice_uint8_t pkg,
-    // takes ownership
-    char *path,
-    // file index op
-    vec_fsop *fsops,
-    // simulates the behavior in fileindex
-    FileIndex *index) {
+  // logging only
+  const char *op,
+  // package
+  slice<const, uint8_t> pkg,
+  // takes ownership
+  char *path,
+  // file index op
+  Vec<mut, FsOp> *fsops,
+  // simulates the behavior in fileindex
+  FileIndex *index
+) {
   char *p = path;
   while (true) {
     bool nullbyte = *p == '\0';
@@ -321,17 +324,17 @@ ErrVal fsops_emit_mkdir_p(
 void fsops_emit_rm(
   // logging
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership
   char *path,
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 ) {
-  FsOp o = {.op = op, .pkg = slice_uint8_t_to_allocated_str(pkg)};
+  FsOp o = {.op = op, .pkg = slice_to_str(pkg)};
   o.kind = FSOP_REMOVEFILE;
   o.removefile.path = path;
-  vec_fsop_push(fsops, &o);
+  vec_push(fsops, &o);
 
   FileStatus *status = fileindex_status_or_default(index, path, NULL);
   status->changed_during_transaction = true;
@@ -340,16 +343,16 @@ void fsops_emit_rm(
 
 void fsops_emit_rmdir(
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   char *path,
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 ) {
-  FsOp o = {.op = op, .pkg = slice_uint8_t_to_allocated_str(pkg)};
+  FsOp o = {.op = op, .pkg = slice_to_str(pkg)};
   o.kind = FSOP_RMDIR;
   o.rmdir.path = path;
-  vec_fsop_push(fsops, &o);
+  vec_push(fsops, &o);
 
   FileStatus *status = fileindex_status_or_default(index, path, NULL);
   status->changed_during_transaction = true;
@@ -358,14 +361,19 @@ void fsops_emit_rmdir(
 
 void fsops_emit_mv(
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   char *from,
   char *to,
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   FileIndex *index
 ) {
-  FsOp o = {.op = op, .pkg = slice_uint8_t_to_allocated_str(pkg), .kind = FSOP_RENAME, .rename = {.from = from, .to = to}};
-  vec_fsop_push(fsops, &o);
+  FsOp o = {
+    .op = op,
+    .pkg = slice_to_str(pkg),
+    .kind = FSOP_RENAME,
+    .rename = {.from = from, .to = to}
+  };
+  vec_push(fsops, &o);
 
   // these may alias
   FileStatus *fromstatus = fileindex_status_or_default(index, from, NULL);
@@ -380,14 +388,19 @@ void fsops_emit_mv(
 
 void fsops_emit_cp(
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   char *from,
   char *to,
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   FileIndex *index
 ) {
-  FsOp o = {.op = op, .pkg = slice_uint8_t_to_allocated_str(pkg), .kind = FSOP_COPY, .copy = {.from = from, .to = to}};
-  vec_fsop_push(fsops, &o);
+  FsOp o = {
+    .op = op,
+    .pkg = slice_to_str(pkg),
+    .kind = FSOP_COPY,
+    .copy = {.from = from, .to = to}
+  };
+  vec_push(fsops, &o);
 
   // these may alias
   FileStatus *fromstatus = fileindex_status_or_default(index, from, NULL);
@@ -404,10 +417,10 @@ void fsops_emit_cp(
 // fail to read a file
 ErrVal fsops_emit_rm_rf(
   const char *op,
-  slice_uint8_t pkg,
+  slice<const, uint8_t> pkg,
   // takes ownership
   char *path,
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   // simulates the behavior in fileindex
   FileIndex *index
 
@@ -525,7 +538,7 @@ ErrVal fsops_emit_install_package(
   // the name of the package
   slice_uint8_t package,
   // appends to this if the operation would succeed
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   // fsops refer to indexes in the zips. appends to this if the operation
   // would succeed
   vec_mz_zip_archive_ptr *zips,
@@ -537,7 +550,7 @@ ErrVal fsops_emit_install_package(
   // where to install
   slice_uint8_t sysroot,
   // protected paths
-  const struct Vec<const, _Slice<const, uint8_t>> *protected_paths,
+  const Vec<const, Vec<const, uint8_t>> *protected_paths,
   // refuse to proceed if a duplicate exists
   bool flag_duplicate
 ) {
@@ -546,9 +559,9 @@ ErrVal fsops_emit_install_package(
     LOG_ERROR_ARGS(
       ERR_LEVEL_ERROR,
       "install %.*s: package %.*s %s",
-      (int)package.len,
+      (int)package.length,
       package.data,
-      (int)package.len,
+      (int)package.length,
       package.data,
       changed_during_transaction ? "was already installed earlier in this transaction"
                                  : "is already installed"
@@ -564,7 +577,7 @@ ErrVal fsops_emit_install_package(
       ERR_LEVEL_ERROR,
       "%s %.*s: could not open zip archive %s: %s",
       op,
-      (int)package.len,
+      (int)package.length,
       package.data,
       package_path,
       mz_zip_get_error_string(mz_zip_get_last_error(pZip))
@@ -575,9 +588,9 @@ ErrVal fsops_emit_install_package(
   fileclaims_collect(pZip, op, package, sysroot, &claims);
   defer fileclaims_delete(&claims);
 
-  vec_fsop pkfsops;
-  vec_fsop_init(&pkfsops);
-  defer vec_fsop_delete_and_freeowned(&pkfsops);
+  Vec<mut, FsOp> pkfsops;
+  vec_init(&pkfsops);
+  defer vec_drop(&pkfsops);
 
   // set this to true if we reach a package-fatal error that means it shouldn't
   // be installed we want to surface all errors though rather than just the
@@ -625,7 +638,7 @@ ErrVal fsops_emit_install_package(
           ERR_LEVEL_ERROR,
           "%s %.*s: file conflict on %s: file exists and matches %s",
           op,
-          (int)package.len,
+          (int)package.length,
           package.data,
           path,
           otherpackage
@@ -642,7 +655,7 @@ ErrVal fsops_emit_install_package(
             "%s %.*s: installing new %s as %s.zpknew (no match + "
             "in protected path)",
             op,
-            (int)package.len,
+            (int)package.length,
             package.data,
             path,
             path
@@ -660,7 +673,7 @@ ErrVal fsops_emit_install_package(
             "%s %.*s: renaming old %s to %s.zpksave (no match + "
             "not in protected path)",
             op,
-            (int)package.len,
+            (int)package.length,
             package.data,
             path,
             path
@@ -700,17 +713,17 @@ ErrVal fsops_emit_uninstall_package(
   //
   const char *op,
   // the name of the package
-  slice_uint8_t package,
+  slice<const, uint8_t> package,
   // appends to this if the operation would succeed
-  vec_fsop *fsops,
+  Vec<mut, FsOp> *fsops,
   // file index (for file conflict identification)
   FileIndex *index,
   // zip file to uninstall
   char *package_path,
   // where to uninstall
-  slice_uint8_t sysroot,
+  slice<const, uint8_t> sysroot,
   // protected paths
-  const struct Vec<const, _Slice<const, uint8_t>> *protected_paths
+  const Vec<const, slice<const, uint8_t>> *protected_paths
 ) {
   bool changed_during_transaction = false;
   if (!fileindex_contains_package(index, package, &changed_during_transaction)) {
@@ -718,9 +731,9 @@ ErrVal fsops_emit_uninstall_package(
       ERR_LEVEL_ERROR,
       "%s %.*s: package %.*s %s",
       op,
-      (int)package.len,
+      (int)package.length,
       package.data,
-      (int)package.len,
+      (int)package.length,
       package.data,
       changed_during_transaction ? "would be uninstalled earlier during this transaction"
                                  : "is not currently installed"
@@ -735,7 +748,7 @@ ErrVal fsops_emit_uninstall_package(
       ERR_LEVEL_ERROR,
       "%s %.*s: could not open zip archive %s: %s",
       op,
-      (int)package.len,
+      (int)package.length,
       package.data,
       package_path,
       mz_zip_get_error_string(mz_zip_get_last_error(zip))
@@ -749,9 +762,9 @@ ErrVal fsops_emit_uninstall_package(
   mz_zip_reader_end(zip);
   free(zip);
 
-  vec_fsop pkfsops;
+  Vec<mut, FsOp> pkfsops;
   vec_fsop_init(&pkfsops);
-  defer vec_fsop_delete_and_freeowned(&pkfsops);
+  defer vec_drop(&pkfsops);
 
   // remember: we go in reverse direction than installation,
   // because we must remove children before parents
@@ -796,7 +809,7 @@ ErrVal fsops_emit_uninstall_package(
           "%s %.*s: file %s seems to match %s instead of "
           "this package. Leaving in place.",
           op,
-          (int)package.len,
+          (int)package.length,
           package.data,
           path,
           otherpackage
@@ -807,13 +820,20 @@ ErrVal fsops_emit_uninstall_package(
           "%s %.*s: file %s does not match any package. "
           "Leaving in place.",
           op,
-          (int)package.len,
+          (int)package.length,
           package.data,
           path
         );
       }
     } else {
-      LOG_ERROR_ARGS(ERR_LEVEL_WARN, "%s %.*s: file %s is already missing", op, (int)package.len, package.data, path);
+      LOG_ERROR_ARGS(
+        ERR_LEVEL_WARN,
+        "%s %.*s: file %s is already missing",
+        op,
+        (int)package.length,
+        package.data,
+        path
+      );
     }
   }
 

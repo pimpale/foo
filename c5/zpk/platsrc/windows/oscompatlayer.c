@@ -12,7 +12,6 @@
 
 #include "asprintf/asprintf.h"
 #include "oscompatlayer.h"
-#include "pathutils.h"
 
 // every path this shim hands back speaks '/' like the rest of the program;
 // the Win32 API accepts either separator, so nothing is lost by folding
@@ -145,6 +144,15 @@ int listdir_portable(const char *path, vec_char_ptr *out_files, vec_char_ptr *ou
     return -1;
   }
   return 0;
+}
+
+static bool endswith(const char *str, const char *suffix) {
+  size_t len = strlen(str);
+  size_t suflen = strlen(suffix);
+  if (suflen > len) {
+    return false;
+  }
+  return strcmp(str + (len - suflen), suffix) == 0;
 }
 
 char *abspath_portable(const char *path) {

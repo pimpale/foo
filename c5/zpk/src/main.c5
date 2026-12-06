@@ -11,14 +11,12 @@
 #include "instances/llrb_path_indexdata.h"
 #include "instances/llrbset_char_ptr.h"
 #include "instances/slice_uint8_t.h"
-#include "instances/vec_fsop.h"
 #include "instances/vec_mz_zip_archive_ptr.h"
 #include "oscompatlayer.h"
-#include "pathutils.h"
+#include "pathutils.h5"
 #include "repository.h5"
 #include "resolvedpackage.h"
 #include <c5vec/vec.h5>
-#include "csu.h"
 
 static int do_fetch(ZpkConfiguration *conf, const Vec<const, char*> *targets, char *path) {
   LOG_ERROR_ARGS(ERR_LEVEL_INFO, cn"fetching %zu targets to %s", vec_len(targets), path);
@@ -33,8 +31,8 @@ static int do_add(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
     ERR_LEVEL_INFO,
     cn"installing %zu targets to %.*s",
     vec_len(packages),
-    (int)conf->sysroot.length,
-    conf->sysroot.data
+    (int)vec_len(&conf->sysroot),
+    conf->sysroot.pData
   );
   // resolve and download packages to install
   llrb_char_ptr_resolvedpackage resolved_packages;
@@ -46,7 +44,7 @@ static int do_add(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
       &resolved_packages,
       &conf->repositories,
       packages,
-      conf->cached_pkgs_path,
+      &conf->cached_pkgs_path,
       false,
       true,
       &conf->cacert_paths,
@@ -64,9 +62,9 @@ static int do_add(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
   defer fileindex_delete(&index);
 
   // contains the fsops of the actual write operation
-  vec_fsop fsops;
-  vec_fsop_init(&fsops);
-  defer vec_fsop_delete_and_freeowned(&fsops);
+  Vec<mut, FsOp> fsops;
+  vec_init(&fsops);
+  defer vec_drop(&fsops);
 
   vec_mz_zip_archive_ptr zips;
   vec_mz_zip_archive_ptr_init(&zips);
@@ -146,9 +144,9 @@ static int do_del(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
   defer fileindex_delete(&index);
 
   // contains the fsops of the actual write operation
-  vec_fsop fsops;
-  vec_fsop_init(&fsops);
-  defer vec_fsop_delete_and_freeowned(&fsops);
+  Vec<mut, FsOp> fsops;
+  vec_init(&fsops);
+  defer vec_drop(&fsops);
 
   vec_mz_zip_archive_ptr zips;
   vec_mz_zip_archive_ptr_init(&zips);
@@ -213,9 +211,9 @@ static int do_fix(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
   defer fileindex_delete(&index);
 
   // create the fsops vec and the zips vec
-  vec_fsop fsops;
-  vec_fsop_init(&fsops);
-  defer vec_fsop_delete_and_freeowned(&fsops);
+  Vec<mut, FsOp> fsops;
+  vec_init(&fsops);
+  defer vec_drop(&fsops);
 
   vec_mz_zip_archive_ptr zips;
   vec_mz_zip_archive_ptr_init(&zips);

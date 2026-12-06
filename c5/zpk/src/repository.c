@@ -14,10 +14,8 @@
 #include "html_a_parser.h"
 #include "http_client.h5"
 #include "instances/llrb_char_ptr_resolvedpackage.h"
-#include "instances/vec_char_ptr.h"
-#include "instances/vec_slice_uint8_t.h"
 #include "oscompatlayer.h"
-#include "pathutils.h"
+#include "pathutils.h5"
 #include "read_trust_anchor.h"
 #include "resolvedpackage.h"
 #include "tcpcompatlayer.h"
@@ -86,7 +84,7 @@ static bool package_data(
 }
 
 typedef struct {
-  slice_uint8_t uri;
+  slice<const, uint8_t> uri;
   ErrVal status;
 
   // networking stuff
@@ -290,7 +288,7 @@ static void populate_repository(RepositoryCallbackData *r) {
 
   HttpProtocol protocol;
   if (slice_uint8_t_eq(repo_uri.scheme, pu8"file:")) {
-    populate_file(r, usc(repo_uri.path));
+    populate_file(r, repo_uri.path);
     return;
   } else if (eq(repo_uri.scheme, pu8"http:")) {
     protocol = HTTP_PROTOCOL_HTTP;
