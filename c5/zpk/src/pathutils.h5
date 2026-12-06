@@ -16,7 +16,7 @@ bool startswith(const char *str, const char *prefix);
 bool endswith(const char *str, const char *suffix);
 
 char *joinstr2(const char *s1, const char *s2);
-Vec<mut, uint8_t> joinslice2(slice<const, uint8_t> s1, slice<const, uint8_t> s2);
+Vec<mut, uint8_t> joinslice(slice<const, uint8_t> s1, slice<const, uint8_t> s2);
 char *joinpath(const char *s1, const char* s2);
 Vec<mut, uint8_t> joinpath_slice(slice<const, uint8_t> a, slice<const, uint8_t> b);
 char* joinpath_slice_str(slice<const, uint8_t> a, slice<const, uint8_t> b);

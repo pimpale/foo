@@ -51,7 +51,7 @@ int read_file(const char *path, struct Vec<mut, uint8_t> *out) {
   uint8_t buf[64 * 1024];
   size_t n;
   while ((n = fread(buf, 1, sizeof(buf), src)) > 0) {
-    if (vec_pushv(out, buf, n) != 0) {
+    if (vec_pushv(out, buf[...n]) != 0) {
       fclose(src);
       errno = ENOMEM;
       return -1;

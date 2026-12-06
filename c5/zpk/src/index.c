@@ -44,7 +44,7 @@ static bool insert_file_claim(
   char *path,
   const FileClaim *claim
 ) {
-  char *fullpath = joinpath_slice_str(sysroot, slice_uint8_t_from_str(path));
+  char *fullpath = joinpath_slice_str(usc(sysroot), str_to_slice(path));
   FileClaim *existing = NULL;
   if (!llrb_char_ptr_fileclaim_get_ref(claims, &fullpath, &existing)) {
     // the tree now owns `fullpath`
@@ -407,10 +407,10 @@ FileStatus *fileindex_ensure_actual(
 
   switch (path_type_portable(fullpath)) {
     case PATH_TYPE_MISSING:
-      status->exists = false;
+      status->existent = false;
       break;
     case PATH_TYPE_DIR:
-      status->exists = true;
+      status->existent = true;
       status->is_directory = true;
       break;
     case PATH_TYPE_FILE: {
@@ -419,7 +419,7 @@ FileStatus *fileindex_ensure_actual(
       if (err != ERR_OK) {
         return NULL;
       }
-      status->exists = true;
+      status->existent = true;
       status->is_directory = false;
       status->crc32 = crc;
       break;
@@ -427,7 +427,7 @@ FileStatus *fileindex_ensure_actual(
     case PATH_TYPE_OTHER:
       // sockets, devices, fifos: reading one for a crc could block forever, so
       // record it as a file whose crc only collides with an empty file's (0)
-      status->exists = true;
+      status->existent = true;
       status->is_directory = false;
       status->crc32 = 0;
       break;

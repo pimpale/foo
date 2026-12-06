@@ -436,9 +436,9 @@ resolve_path(slice<const, uint8_t> base, bool base_has_authority, slice<const, u
   } else if (ref[0] == '/') {
     return normalize_uri_path(ref, out);
   } else {
-    slice<const, uint8_t> merged;
+    Vec<mut, uint8_t> merged;
     if (base_has_authority && base.length == 0) {
-      merged = joinpath_slice2("/", ref);
+      merged = joinpath_slice("/", ref);
     } else {
       slice<const, uint8_t> base_prefix = {};
       for (size_t i_r = base.length; i_r > 0; i_r--) {
@@ -447,10 +447,10 @@ resolve_path(slice<const, uint8_t> base, bool base_has_authority, slice<const, u
           base_prefix = base[...i+1];
         }
       }
-      merged = joinslice2(base_prefix, ref);
+      merged = joinslice(base_prefix, ref);
     }
-    defer free((void*)merged.data);
-    return normalize_uri_path(merged, out);
+    defer vec_drop(&merged);
+    return normalize_uri_path(vec_as_slice(&merged), out);
   }
 }
 

@@ -25,7 +25,7 @@
  * SOFTWARE.
  */
 
-#include "read_trust_anchor.h"
+#include "read_trust_anchor.h5"
 #include "instances/slice_uint8_t.h"
 #include "fileutils.h"
 #include <bearssl/inc/bearssl_pem.h>
@@ -36,7 +36,7 @@
 #include <string.h>
 #include "csu.h"
 
-static void free_trust_anchor(br_x509_trust_anchor *anchor) {
+void free_trust_anchor(br_x509_trust_anchor *anchor, void* idk) {
   free(anchor->dn.data);
   switch (anchor->pkey.key_type) {
     case BR_KEYTYPE_RSA:
@@ -50,7 +50,6 @@ static void free_trust_anchor(br_x509_trust_anchor *anchor) {
       break;
   }
 }
-
 
 // Recognize one complete DER SEQUENCE, independently of the file extension.
 static bool looks_like_der(const uint8_t *buf, size_t len) {
@@ -131,7 +130,7 @@ certificate_to_trust_anchor(br_x509_trust_anchor *anchor, const uint8_t *der, si
       anchor->pkey.key.rsa.n = memdup(key->key.rsa.n, key->key.rsa.nlen);
       anchor->pkey.key.rsa.e = memdup(key->key.rsa.e, key->key.rsa.elen);
       if (anchor->pkey.key.rsa.n == NULL || anchor->pkey.key.rsa.e == NULL) {
-        free_trust_anchor(anchor);
+        drop(anchor);
         return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
       }
       break;
@@ -140,7 +139,7 @@ certificate_to_trust_anchor(br_x509_trust_anchor *anchor, const uint8_t *der, si
       anchor->pkey.key.ec.qlen = key->key.ec.qlen;
       anchor->pkey.key.ec.q = memdup(key->key.ec.q, key->key.ec.qlen);
       if (anchor->pkey.key.ec.q == NULL) {
-        free_trust_anchor(anchor);
+        drop(anchor);
         return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
       }
       break;
@@ -162,7 +161,7 @@ append_certificate(Vec<mut, br_x509_trust_anchor> *anchors, const uint8_t *der, 
     return error;
   }
   if (vec_push(anchors, &anchor) != 0) {
-    free_trust_anchor(&anchor);
+    drop(&anchor);
     return READ_TRUST_ANCHOR_ERR_OUT_OF_MEMORY;
   }
   return READ_TRUST_ANCHOR_ERR_OK;

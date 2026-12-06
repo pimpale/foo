@@ -108,9 +108,9 @@ ErrVal fsops_emit_install_package(
   // zip file to install
   char *package_path,
   // where to install
-  slice_uint8_t sysroot,
+  slice<const, uint8_t> sysroot,
   // protected paths
-  const Vec<const, slice<const, uint8_t>> *protected_paths,
+  const Vec<const, Vec<const, uint8_t>> *protected_paths,
   // refuse to proceed if a duplicate exists
   bool flag_duplicate
 );
@@ -126,9 +126,9 @@ ErrVal fsops_emit_uninstall_package(
   // zip file to uninstall
   char *package_path,
   // where to uninstall
-  slice_uint8_t sysroot,
+  slice<const, uint8_t> sysroot,
   // protected paths
-  const Vec<const, slice<const, uint8_t>> *protected_paths
+  const Vec<const, Vec<const, uint8_t>> *protected_paths
 );
 
 void execute_fsops(

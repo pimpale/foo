@@ -11,17 +11,18 @@
 #include "apkver/apkver.h"
 #include "error.h"
 #include "fileutils.h"
-#include "html_a_parser.h"
+#include "html_a_parser.h5"
 #include "http_client.h5"
 #include "instances/llrb_char_ptr_resolvedpackage.h"
 #include "oscompatlayer.h"
 #include "pathutils.h5"
-#include "read_trust_anchor.h"
+#include "read_trust_anchor.h5"
 #include "resolvedpackage.h"
 #include "tcpcompatlayer.h"
 #include "tcpcompatlayer_error.h"
 #include "uri.h5"
-#include <c5.h>
+#include "csu.h"
+#include <c5/eq.h5>
 
 bool version_is_greater(slice<const, uint8_t> a, slice<const, uint8_t> b) {
   return apk_version_compare(
@@ -56,10 +57,8 @@ static bool package_data(
   slice<const, uint8_t> path,
   // .zip, or .uninstalling.zip or something.
   // Will be ignored from the package name
-  const char *suffix
+  slice<const, uint8_t> suffix
 ) {
-  size_t suflen = strlen(suffix);
-
   // get entry
   parsed->entry = basename_slice(path);
   if (parsed->entry.data == NULL) {
@@ -67,23 +66,23 @@ static bool package_data(
   }
 
   // validate entry ends with suffix
-  if (parsed->entry.length < suflen) {
+  if (parsed->entry.length < suffix.length) {
     return false;
   }
-  if (memcmp(parsed->entry.data + (parsed->entry.length - suflen), suffix, suflen) != 0) {
+  if (memcmp(parsed->entry.data + (parsed->entry.length - suffix.length), suffix, suffix.length) != 0) {
     return false;
   }
-  slice<const, uint8_t> suffixless = parsed->entry[... parsed->entry.length - suflen];
+  slice<const, uint8_t> suffixless = parsed->entry[... parsed->entry.length - suffix.length];
 
   parsed->version = package_version_blob(suffixless);
   if (parsed->version.data == NULL) {
     return false;
   }
-  parsed->name = parsed->entry[... parsed->entry.length - (1 + parsed->version.length + suflen)]
+  parsed->name = parsed->entry[... parsed->entry.length - (1 + parsed->version.length + suffix.length)];
   return true;
 }
 
-typedef struct {
+struct RepositoryCallbackData {
   slice<const, uint8_t> uri;
   ErrVal status;
 
@@ -91,18 +90,26 @@ typedef struct {
   slice<const, br_x509_trust_anchor> anchors;
   bool strict_ssl;
 
-  // the only owned portion of this struct
-  bool initialized;
-  Vec<mut, vec_slice_uint8_t package_uris;
-} RepositoryCallbackData;
+  Vec<mut, Vec<mut, uint8_t>> package_uris;
+};
+
+void delete_repository_callback_data(RepositoryCallbackData* r, void *idc) {
+  drop(&r->package_uris);
+}
+
+given Drop<RepositoryCallbackData> DROP_REPOSITORY_CALLBACK_DATA = {
+  .env = NULL,
+  .drop=delete_repository_callback_data
+};
+
 
 // getting the newest package
 static ErrVal resolve_newest_packages(
   llrb_char_ptr_resolvedpackage *resolved_packages,
-  _Slice<mut, RepositoryCallbackData> repositories,
-  const struct Vec<const, char*> *packages,
+  slice<mut, RepositoryCallbackData> repositories,
+  const Vec<const, char *> *packages,
   bool none_is_all,
-  _Slice<const, uint8_t> directory
+  slice<const, uint8_t> directory
 ) {
   size_t n_packages;
   if (packages == NULL) {
@@ -117,37 +124,34 @@ static ErrVal resolve_newest_packages(
     if (repositories[r].status != ERR_OK) {
       continue;
     }
-    vec_slice_uint8_t *entries = &repositories[r].package_uris;
-    size_t n_entries = vec_slice_uint8_t_len(entries);
-    for (size_t e = 0; e < n_entries; e++) {
+    Vec<mut, Vec<mut, uint8_t>> *entries = &repositories[r].package_uris;
+    for (size_t e = 0; e < vec_len(entries); e++) {
       ResolvedPackage br = {};
-      if (
-        slice_uint8_t_dup(vec_slice_uint8_t_at(entries, e), &br.source_uri_storage) != SLICE_ERR_OK
-      ) {
+      if (vec_from_slice(&br.source_uri_storage, vec_as_slice(vec_at(entries, e))) != VEC_ERR_OK) {
         return ERR_ALLOCFAIL;
       }
       if (!parse_uri(vec_as_slice(&br.source_uri_storage), &br.source_uri, true)) {
         LOG_ERROR_ARGS(
           ERR_LEVEL_DEBUG,
-          "resolve newest: %.*s is not a valid URI",
-          (int)br.source_uri_storage.len,
-          br.source_uri_storage.data
+          cn"resolve newest: %.*s is not a valid URI",
+          (int)vec_len(&br.source_uri_storage),
+          br.source_uri_storage.pData
         );
-        free(br.source_uri_storage.data);
+        vec_drop(&br.source_uri_storage);
         continue;
       }
       if (!package_data(&br.package, br.source_uri.path, ".zip")) {
         LOG_ERROR_ARGS(
           ERR_LEVEL_DEBUG,
-          "resolve newest: %.*s does not contain a validly formatted package name",
-          (int)br.source_uri.path.len,
+          cn"resolve newest: %.*s does not contain a validly formatted package name",
+          (int)br.source_uri.path.length,
           br.source_uri.path.data
         );
-        free(br.source_uri_storage.data);
+        vec_drop(&br.source_uri_storage);
         continue;
       }
 
-      char *key = slice_uint8_t_to_allocated_str(csu(br.package.name));
+      char *key = slice_to_str(br.package.name);
 
       {
         ResolvedPackage *brp;
@@ -164,7 +168,7 @@ static ErrVal resolve_newest_packages(
             delete_ResolvedPackage(brp);
             *brp = br;
           } else {
-            free(br.source_uri_storage.data);
+            vec_drop(&br.source_uri_storage);
           }
         }
       }
@@ -215,7 +219,7 @@ static ErrVal resolve_newest_packages(
       if (!llrb_char_ptr_resolvedpackage_get(resolved_packages, &package, NULL)) {
         LOG_ERROR_ARGS(
           ERR_LEVEL_ERROR,
-          "resolve: did not find validly named package %s in any repository",
+          cn"resolve: did not find validly named package %s in any repository",
           package
         );
         should_error = true;
@@ -233,13 +237,13 @@ static ErrVal resolve_newest_packages(
   char *key;
   ResolvedPackage *rp;
   while (llrb_char_ptr_resolvedpackage_iter_next_ref(&iter, &key, &rp)) {
-    rp->local_path = joinpath_slice_str(csu(directory), csu(rp->package.entry));
+    rp->local_path = joinpath_slice_str(directory, rp->package.entry);
   }
 
   return ERR_OK;
 }
 
-static void populate_file(RepositoryCallbackData *r, _Slice<const, uint8_t> path) {
+static void populate_file(RepositoryCallbackData *r, slice<const, uint8_t> path) {
   char *path_asciiz = slice_uint8_t_to_allocated_str(csu(path));
   defer free(path_asciiz);
 
@@ -250,7 +254,7 @@ static void populate_file(RepositoryCallbackData *r, _Slice<const, uint8_t> path
   if (listdir_portable(path_asciiz, &entries, NULL) != 0) {
     LOG_ERROR_ARGS(
       ERR_LEVEL_ERROR,
-      "resolve: unable to list files in %s: %s",
+      cn"resolve: unable to list files in %s: %s",
       path_asciiz,
       strerror(errno)
     );
@@ -259,12 +263,12 @@ static void populate_file(RepositoryCallbackData *r, _Slice<const, uint8_t> path
   }
 
   // now iterate through and create the uris
-  slice_uint8_t file_uri_path = joinslice(slice_uint8_t_from_str("file:"), csu(path));
-  defer free(file_uri_path.data);
+  Vec<mut, uint8_t> file_uri_path = joinslice("file:", path);
+  defer vec_drop(&file_uri_path);
   for (size_t i = 0; i < vec_char_ptr_len(&entries); i++) {
-    slice_uint8_t output =
-      joinpath_slice(file_uri_path, slice_uint8_t_from_str(*vec_char_ptr_at(&entries, i)));
-    vec_slice_uint8_t_push(&r->package_uris, &output);
+    Vec<mut, uint8_t> output =
+      joinpath_slice(vec_as_slice(&file_uri_path), str_to_slice(*vec_char_ptr_at(&entries, i)));
+    vec_push(&r->package_uris, &output);
   }
   r->status = ERR_OK;
   return;
@@ -287,43 +291,44 @@ static void populate_repository(RepositoryCallbackData *r) {
   assert(parse_succeeded);
 
   HttpProtocol protocol;
-  if (slice_uint8_t_eq(repo_uri.scheme, pu8"file:")) {
+  if (eq(repo_uri.scheme, "file:")) {
     populate_file(r, repo_uri.path);
     return;
-  } else if (eq(repo_uri.scheme, pu8"http:")) {
+  } else if (eq(repo_uri.scheme, "http:")) {
     protocol = HTTP_PROTOCOL_HTTP;
-  } else if (eq(repo_uri.scheme, pu8"https:")) {
+  } else if (eq(repo_uri.scheme, "https:")) {
     protocol = HTTP_PROTOCOL_HTTPS;
   } else {
     LOG_ERROR_ARGS(
       ERR_LEVEL_ERROR,
-      "resolve: unknown scheme %.*s (only file:, http:, and https: permitted)",
-      (int)repo_uri.scheme.len,
+      cn"resolve: unknown scheme %.*s (only file:, http:, and https: permitted)",
+      (int)repo_uri.scheme.length,
       repo_uri.scheme.data
     );
     r->status = ERR_NOTSUPPORTED;
     return;
   }
 
-  char *host_asciiz = slice_uint8_t_to_allocated_str(repo_uri.host);
+  char *host_asciiz = slice_to_str(repo_uri.host);
   defer free(host_asciiz);
 
-  char *port_asciiz = slice_uint8_t_to_allocated_str(
-    repo_uri.has_port ? repo_uri.port
-                      : protocol == HTTP_PROTOCOL_HTTP ? pu8"80" : pu8"443"
+  char *port_asciiz = slice_to_str(
+    repo_uri.has_port                  ? repo_uri.port
+      : protocol == HTTP_PROTOCOL_HTTP ? "80"[...]
+                                       : "443"[...]
   );
   defer free(port_asciiz);
 
-  char *path_asciiz = slice_uint8_t_to_allocated_str(repo_uri.path);
+  char *path_asciiz = slice_to_str(repo_uri.path);
   defer free(path_asciiz);
 
   LinkAccContext ctx = {.state = LINK_ACC_HTML_TEXT, .failed = false};
 
-  vec_uint8_t_init(&ctx.linkbuf);
-  defer vec_uint8_t_delete(&ctx.linkbuf);
+  vec_init(&ctx.linkbuf);
+  defer vec_drop(&ctx.linkbuf);
 
-  vec_slice_uint8_t_init(&ctx.links);
-  defer vec_slice_uint8_t_delete_and_freeowned(&ctx.links);
+  vec_init(&ctx.links);
+  defer vec_drop(&ctx.links);
 
   HttpClientError hce = http_client_get(
     protocol,
@@ -338,32 +343,31 @@ static void populate_repository(RepositoryCallbackData *r) {
 
   switch (hce) {
     case HTTP_CLIENT_ERR_OK:
-      for (size_t i = 0; i < ctx.links.len; i++) {
-        slice_uint8_t link = *vec_slice_uint8_t_at(&ctx.links, i);
+      for (size_t i = 0; i < vec_len(&ctx.links); i++) {
+        slice<const, uint8_t> link = vec_as_slice(vec_at(&ctx.links, i));
         uri_parse_t link_parsed;
         if (!parse_uri(link, &link_parsed, false)) {
           LOG_ERROR_ARGS(
             ERR_LEVEL_DEBUG,
-            "resolve: parse html: link %.*s is not a valid relative URI, skipping",
-            (int)link.len,
+            cn"resolve: parse html: link %.*s is not a valid relative URI, skipping",
+            (int)link.length,
             link.data
           );
           continue;
         }
-        slice_uint8_t resolved_link;
+        Vec<mut, uint8_t> resolved_link;
         if (!resolve_uri_ref(&repo_uri, &link_parsed, &resolved_link)) {
           LOG_ERROR_ARGS(
             ERR_LEVEL_DEBUG,
-            "resolve: parse html: failed to resolve link %.*s with respect to repo %.*s, "
-            "skipping",
-            (int)link.len,
+            cn"resolve: parse html: failed to resolve link %.*s with respect to repo %.*s, skipping",
+            (int)link.length,
             link.data,
-            (int)r->uri.len,
+            (int)r->uri.length,
             r->uri.data
           );
           continue;
         }
-        vec_slice_uint8_t_push(&r->package_uris, &resolved_link);
+        vec_push(&r->package_uris, &resolved_link);
       }
       r->status = ERR_OK;
       return;
@@ -371,7 +375,7 @@ static void populate_repository(RepositoryCallbackData *r) {
       r->status = ERR_MEMORY;
       return;
     default:
-      LOG_ERROR_ARGS(ERR_LEVEL_ERROR, "resolve: http get failed: %s", httpstrerror(hce));
+      LOG_ERROR_ARGS(ERR_LEVEL_ERROR, cn"resolve: http get failed: %s", httpstrerror(hce));
       r->status = ERR_UNKNOWN;
       return;
   }
@@ -381,7 +385,7 @@ typedef struct {
   ErrVal status;
 
   // networking settings
-  _Slice<const, br_x509_trust_anchor> anchors;
+  slice<const, br_x509_trust_anchor> anchors;
   bool strict_ssl;
 
   ResolvedPackage *rp;
@@ -396,52 +400,52 @@ static HttpCallbackError tofile_callback(void *context, const uint8_t *buf, size
 }
 
 static void download_file(FileDownloadCallbackData *d) {
-  char *path_asciiz = slice_uint8_t_to_allocated_str(d->rp->source_uri.path);
+  char *path_asciiz = slice_to_str(d->rp->source_uri.path);
   defer free(path_asciiz);
 
   HttpProtocol protocol;
-  if (slice_uint8_t_eq(d->rp->source_uri.scheme, slice_uint8_t_from_str("file:"))) {
+  if (eq(d->rp->source_uri.scheme, "file:")) {
     LOG_ERROR_ARGS(
       ERR_LEVEL_DEBUG,
-      "download: copying file: from %s to %s",
+      cn"download: copying file: from %s to %s",
       path_asciiz,
       d->rp->local_path
     );
     if (copy_file(path_asciiz, d->rp->local_path) != 0) {
-      LOG_ERROR_ARGS(ERR_LEVEL_ERROR, "download: copy file: %s", strerror(errno));
+      LOG_ERROR_ARGS(ERR_LEVEL_ERROR, cn"download: copy file: %s", strerror(errno));
       d->status = ERR_IO;
       return;
     }
     d->status = ERR_OK;
     return;
-  } else if (slice_uint8_t_eq(d->rp->source_uri.scheme, slice_uint8_t_from_str("http:"))) {
+  } else if (eq(d->rp->source_uri.scheme, "http:")) {
     protocol = HTTP_PROTOCOL_HTTP;
-  } else if (slice_uint8_t_eq(d->rp->source_uri.scheme, slice_uint8_t_from_str("https:"))) {
+  } else if (eq(d->rp->source_uri.scheme, "https:")) {
     protocol = HTTP_PROTOCOL_HTTPS;
   } else {
     LOG_ERROR_ARGS(
       ERR_LEVEL_ERROR,
-      "download: unknown scheme %.*s (only file:, http:, and https: permitted)",
-      (int)d->rp->source_uri.scheme.len,
+      cn"download: unknown scheme %.*s (only file:, http:, and https: permitted)",
+      (int)d->rp->source_uri.scheme.length,
       d->rp->source_uri.scheme.data
     );
     d->status = ERR_NOTSUPPORTED;
     return;
   }
 
-  char *host_asciiz = slice_uint8_t_to_allocated_str(d->rp->source_uri.host);
+  char *host_asciiz = slice_to_str(d->rp->source_uri.host);
   defer free(host_asciiz);
 
-  char *port_asciiz = slice_uint8_t_to_allocated_str(
+  char *port_asciiz = slice_to_str(
     d->rp->source_uri.has_port
       ? d->rp->source_uri.port
-      : slice_uint8_t_from_str(protocol == HTTP_PROTOCOL_HTTP ? "80" : "443")
+      : protocol == HTTP_PROTOCOL_HTTP ? "80"[...] : "443"[...]
   );
   defer free(port_asciiz);
 
-  FILE *file = fopen(d->rp->local_path, "wb");
+  FILE *file = fopen(d->rp->local_path, cn"wb");
   if (file == NULL) {
-    LOG_ERROR_ARGS(ERR_LEVEL_ERROR, "download: couldn't open destination: %s", strerror(errno));
+    LOG_ERROR_ARGS(ERR_LEVEL_ERROR, cn"download: couldn't open destination: %s", strerror(errno));
     d->status = ERR_IO;
     return;
   }
@@ -466,28 +470,33 @@ static void download_file(FileDownloadCallbackData *d) {
       d->status = ERR_MEMORY;
       return;
     default:
-      LOG_ERROR_ARGS(ERR_LEVEL_ERROR, "download: http get failed: %s", httpstrerror(hce));
+      LOG_ERROR_ARGS(ERR_LEVEL_ERROR, cn"download: http get failed: %s", httpstrerror(hce));
       d->status = ERR_UNKNOWN;
       return;
   }
 }
 
 ErrVal resolve_package_paths_installed(
-    llrb_char_ptr_resolvedpackage *resolved_packages,
-    _Slice<const, uint8_t> installed_directory,
-    struct Vec<char*> *packages,
-    bool none_is_all
+  llrb_char_ptr_resolvedpackage *resolved_packages,
+  slice<const, uint8_t> installed_directory,
+  const Vec<const, char *> *packages,
+  bool none_is_all
 ) {
   RepositoryCallbackData installedrepo;
-  vec_slice_uint8_t_init(&installedrepo.package_uris);
-  defer vec_slice_uint8_t_delete_and_freeowned(&installedrepo.package_uris);
+  vec_init(&installedrepo.package_uris);
+  defer vec_drop(&installedrepo.package_uris);
   populate_file(&installedrepo, installed_directory);
   if (installedrepo.status != ERR_OK) {
     return installedrepo.status;
   }
 
-  ErrVal rnpe =
-    resolve_newest_packages(resolved_packages, 1, &installedrepo, packages, none_is_all, installed_directory);
+  ErrVal rnpe = resolve_newest_packages(
+    resolved_packages,
+    (&installedrepo)[...1],
+    packages,
+    none_is_all,
+    installed_directory
+  );
   if (rnpe != 0) {
     return rnpe;
   }
@@ -497,25 +506,25 @@ ErrVal resolve_package_paths_installed(
 // this is the only repository-external func to expose networking.
 // network init is lazy till here
 ErrVal resolve_and_fetch_package_paths_repositories(
-    llrb_char_ptr_resolvedpackage *resolved_packages,
-    slice<const, slice<const, uint8_t>> repository_uris,
-    slice<const, char*> packages,
-    slice<const, uint8_t> cache_directory,
-    bool none_is_all,
-    bool download,
-    slice<const, slice<const, uint8_t>> cacert_paths,
-    bool strict_ssl
+  llrb_char_ptr_resolvedpackage *resolved_packages,
+  const Vec<const, Vec<const, uint8_t>> *repository_uris,
+  const Vec<const, char *> *packages,
+  slice<const, uint8_t> cache_directory,
+  bool none_is_all,
+  bool download,
+  const Vec<const, Vec<const, uint8_t>>* cacert_paths,
+  bool strict_ssl
 ) {
   // prepare tcp
   TcpError tir = tcp_init_portable();
   if (tir != TCP_ERR_OK) {
-    LOG_ERROR_ARGS(ERR_LEVEL_ERROR, "networking error: %s", tcpstrerror(tir));
+    LOG_ERROR_ARGS(ERR_LEVEL_ERROR, cn"networking error: %s", tcpstrerror(tir));
     return ERR_UNKNOWN;
   }
   defer tcp_cleanup_portable();
 
   if (vec_len(cacert_paths) == 0) {
-    LOG_ERROR(ERR_LEVEL_WARN, "tls setup: no certificate paths are listed");
+    LOG_ERROR(ERR_LEVEL_WARN, cn"tls setup: no certificate paths are listed");
   }
 
   // prepare tls context
@@ -523,11 +532,11 @@ ErrVal resolve_and_fetch_package_paths_repositories(
   vec_init(&anchors);
   defer vec_drop(&anchors);
 
-  for (size_t i = 0; i < cacert_paths.length; i++) {
-    slice<const, uint8_t> path = cacert_paths[i];
+  for (size_t i = 0; i < vec_len(cacert_paths); i++) {
+    slice<const, uint8_t> path = vec_as_slice(vec_at(cacert_paths, i));
     LOG_ERROR_ARGS(
       ERR_LEVEL_DEBUG,
-      "tls setup: reading certificate file %.*s",
+      cn"tls setup: reading certificate file %.*s",
       (int)path.length,
       path.data
     );
@@ -536,7 +545,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
       case READ_TRUST_ANCHOR_ERR_OK:
         LOG_ERROR_ARGS(
           ERR_LEVEL_DEBUG,
-          "tls setup: successfully read certificate file %.*s",
+          cn"tls setup: successfully read certificate file %.*s",
           (int)path.length,
           path.data
         );
@@ -544,7 +553,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
       case READ_TRUST_ANCHOR_NOTFOUND:
         LOG_ERROR_ARGS(
           ERR_LEVEL_DEBUG,
-          "tls setup: did not find certificate file %.*s",
+          cn"tls setup: did not find certificate file %.*s",
           (int)path.length,
           path.data
         );
@@ -552,7 +561,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
       default:
         LOG_ERROR_ARGS(
           ERR_LEVEL_ERROR,
-          "tls setup: error parsing certificate file %.*s: %s",
+          cn"tls setup: error parsing certificate file %.*s: %s",
           (int)path.length,
           path.data,
           readtrustanchor_strerror(e)
@@ -561,36 +570,31 @@ ErrVal resolve_and_fetch_package_paths_repositories(
     }
   }
 
-  // fetch from each of the sources
-  size_t n_repositories = vec_len(repository_uris);
-  RepositoryCallbackData *repositories = calloc(n_repositories, sizeof(RepositoryCallbackData));
-  defer {
-    for (size_t i = 0; i < n_repositories; i++) {
-      if (repositories[i].initialized) {
-        vec_slice_uint8_t_delete_and_freeowned(&repositories[i].package_uris);
-      }
-    }
-    free(repositories);
+  // init vector of repository callbacks
+  Vec<mut, RepositoryCallbackData> repositories;
+  vec_init(&repositories);
+  defer vec_drop(&repositories);
+
+  for (size_t i = 0; i < vec_len(repository_uris); i++) {
+    RepositoryCallbackData rep = {
+      .status = ERR_UNKNOWN,
+      .uri = vec_as_slice(vec_at(repository_uris, i)),
+      .strict_ssl = strict_ssl,
+      .anchors = vec_as_slice(&anchors),
+    };
+    vec_init(&rep.package_uris);
+    vec_push(&repositories, &rep);
   }
 
-  // fetch from all repos in sequence for now.
-  // later we'll run all of them in parallel via threadpool
-  for (size_t i = 0; i < n_repositories; i++) {
-    repositories[i] = (RepositoryCallbackData){
-      .status = ERR_UNKNOWN,
-      .initialized = true,
-      .uri = csu(*vec_at(repository_uris, i)),
-      .strict_ssl = strict_ssl,
-      .anchors = &anchors,
-    };
-    vec_slice_uint8_t_init(&repositories[i].package_uris);
-    populate_repository(&repositories[i]);
+  // fetch from all repos in sequence for now
+  // later we'll run them all in parallel
+  for(size_t i = 0; i < vec_len(&repositories); i++) {
+    populate_repository(vec_at(&repositories, i));
   }
 
   ErrVal v1 = resolve_newest_packages(
     resolved_packages,
-    n_repositories,
-    repositories,
+    vec_as_slice(&repositories),
     packages,
     none_is_all,
     cache_directory
@@ -617,7 +621,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
     while (llrb_char_ptr_resolvedpackage_iter_next_ref(&iter, &key, &rp)) {
       downloads[i] = (FileDownloadCallbackData){
         .status = ERR_UNKNOWN,
-        .anchors = &anchors,
+        .anchors = vec_as_slice(&anchors),
         .strict_ssl = strict_ssl,
         .rp = rp
       };

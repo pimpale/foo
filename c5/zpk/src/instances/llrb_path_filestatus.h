@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 typedef struct {
-  bool exists;
+  bool existent;
   bool changed_during_transaction;
   // these 2 are only defined if it actually exists
   bool is_directory;

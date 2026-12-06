@@ -1,5 +1,4 @@
 #include <assert.h>
-#include <c5.h>
 #include <errno.h>
 #include <stddefer.h>
 #include <stdio.h>
@@ -9,17 +8,19 @@
 
 #include "error.h"
 #include "fileutils.h"
-#include "fsop.h"
 #include "fsops.h5"
 #include "index.h"
 #include "instances/llrb_char_ptr_fileclaim.h"
 #include "instances/llrb_path_indexdata.h"
 #include "instances/vec_char_ptr.h"
-#include "instances/vec_fsop.h"
 #include "instances/vec_mz_zip_archive_ptr.h"
 #include "miniz/miniz.h"
 #include "oscompatlayer.h"
 #include "pathutils.h5"
+#include "csu.h"
+#include <c5.h>
+#include <c5/eq.h5>
+
 
 // logging is mandatory here
 void execute_fsops(Vec<mut, FsOp> *fsops, const bool dry_run) {
@@ -159,7 +160,7 @@ void execute_fsops(Vec<mut, FsOp> *fsops, const bool dry_run) {
 }
 
 static bool is_match(FileStatus fs, FileClaim claim) {
-  if (!fs.exists) {
+  if (!fs.existent) {
     return false;
   }
   if (fs.is_directory != claim.is_directory) {
@@ -174,33 +175,33 @@ static ErrVal compute_match_status(
   // for logging only
   const char *op,
   // package
-  slice_uint8_t package,
+  slice<const, uint8_t> package,
   // path to the file we're considering (relative to sysroot)
   char *fullpath,
   // the corresponding fileclaim
   FileClaim claim,
 
   // sets these 3 bools.
-  bool *exists,
+  bool *existent,
   bool *matchesus,
   bool *matchesother,
   // if matchesother is true, sets this string (borrowed from index)
   char **otherpackage
 ) {
-  *exists = false;
+  *existent = false;
   *matchesus = false;
   *matchesother = false;
   *otherpackage = NULL;
 
-  FileStatus *filestatus = fileindex_ensure_actual(index, fullpath, op, package);
+  FileStatus *filestatus = fileindex_ensure_actual(index, fullpath, op, csu(package));
   if (filestatus == NULL) {
     // something went wrong, bail
     return ERR_UNKNOWN;
   }
-  if (!filestatus->exists) {
+  if (!filestatus->existent) {
     return ERR_OK;
   }
-  *exists = true;
+  *existent = true;
   *matchesus = is_match(*filestatus, claim);
 
   IndexData *indexdata;
@@ -210,8 +211,8 @@ static ErrVal compute_match_status(
     char_ptr package1;
     FileClaim claim1;
     while (llrb_char_ptr_fileclaim_iter_next(&iter, &package1, &claim1)) {
-      slice_uint8_t package1_slice = slice_uint8_t_from_str(package1);
-      if (slice_uint8_t_cmp(&package1_slice, &package) == 0) {
+      slice<const, uint8_t> package1_slice = str_to_slice(package1);
+      if (eq(&package1_slice, &package) == 0) {
         continue;
       }
       if (is_match(*filestatus, claim1)) {
@@ -226,7 +227,7 @@ static ErrVal compute_match_status(
 }
 
 static bool
-in_protected_paths(const Vec<const, slice<const, uint8_t>> *protected_paths, char *path) {
+in_protected_paths(const Vec<const, Vec<const, uint8_t>> *protected_paths, char *path) {
   // TODO: implement this
   return false;
 }
@@ -249,7 +250,7 @@ void fsops_emit_mkdir(
 
   FileStatus *status = fileindex_status_or_default(index, path, NULL);
   status->changed_during_transaction = true;
-  status->exists = true;
+  status->existent = true;
 }
 
 void fsops_emit_install(
@@ -280,7 +281,7 @@ void fsops_emit_install(
     // update filestatus
     FileStatus *status = fileindex_status_or_default(index, path, NULL);
     status->changed_during_transaction = true;
-    status->exists = true;
+    status->existent = true;
     status->is_directory = false;
     status->crc32 = claim.crc32;
   }
@@ -304,8 +305,8 @@ ErrVal fsops_emit_mkdir_p(
     if (nullbyte || *p == '/') {
       *p = '\0';
       if (strlen(path) > 0) {
-        FileStatus *fs = fileindex_ensure_actual(index, path, op, pkg);
-        if (!(fs->exists && fs->is_directory)) {
+        FileStatus *fs = fileindex_ensure_actual(index, path, op, csu(pkg));
+        if (!(fs->existent && fs->is_directory)) {
           char *ownedpath = strdup(path);
           fsops_emit_mkdir(op, pkg, ownedpath, fsops, index);
         }
@@ -338,7 +339,7 @@ void fsops_emit_rm(
 
   FileStatus *status = fileindex_status_or_default(index, path, NULL);
   status->changed_during_transaction = true;
-  status->exists = false;
+  status->existent = false;
 }
 
 void fsops_emit_rmdir(
@@ -356,7 +357,7 @@ void fsops_emit_rmdir(
 
   FileStatus *status = fileindex_status_or_default(index, path, NULL);
   status->changed_during_transaction = true;
-  status->exists = false;
+  status->existent = false;
 }
 
 void fsops_emit_mv(
@@ -382,8 +383,8 @@ void fsops_emit_mv(
   fromstatus->changed_during_transaction = true;
   *tostatus = *fromstatus;
 
-  fromstatus->exists = false;
-  tostatus->exists = true;
+  fromstatus->existent = false;
+  tostatus->existent = true;
 }
 
 void fsops_emit_cp(
@@ -438,7 +439,7 @@ ErrVal fsops_emit_rm_rf(
         ERR_LEVEL_ERROR,
         "%s %.*s: could not stat %s: %s",
         op,
-        (int)pkg.len,
+        (int)pkg.length,
         pkg.data,
         path,
         strerror(errno)
@@ -476,7 +477,7 @@ ErrVal fsops_emit_rm_rf(
         ERR_LEVEL_ERROR,
         "%s %.*s: unable to list files in %s: %s",
         op,
-        (int)pkg.len,
+        (int)pkg.length,
         pkg.data,
         p,
         strerror(errno)
@@ -536,7 +537,7 @@ static char *maybe_divert_path(
 ErrVal fsops_emit_install_package(
   const char *op,
   // the name of the package
-  slice_uint8_t package,
+  slice<const, uint8_t> package,
   // appends to this if the operation would succeed
   Vec<mut, FsOp> *fsops,
   // fsops refer to indexes in the zips. appends to this if the operation
@@ -548,14 +549,14 @@ ErrVal fsops_emit_install_package(
   // zip file to install
   char *package_path,
   // where to install
-  slice_uint8_t sysroot,
+  slice<const, uint8_t> sysroot,
   // protected paths
   const Vec<const, Vec<const, uint8_t>> *protected_paths,
-  // refuse to proceed if a duplicate exists
+  // refuse to proceed if a duplicate existent
   bool flag_duplicate
 ) {
   bool changed_during_transaction = false;
-  if (flag_duplicate && fileindex_contains_package(index, package, &changed_during_transaction)) {
+  if (flag_duplicate && fileindex_contains_package(index, csu(package), &changed_during_transaction)) {
     LOG_ERROR_ARGS(
       ERR_LEVEL_ERROR,
       "install %.*s: package %.*s %s",
@@ -585,7 +586,7 @@ ErrVal fsops_emit_install_package(
     free(pZip);
     return ERR_UNKNOWN;
   }
-  fileclaims_collect(pZip, op, package, sysroot, &claims);
+  fileclaims_collect(pZip, op, csu(package), csu(sysroot), &claims);
   defer fileclaims_delete(&claims);
 
   Vec<mut, FsOp> pkfsops;
@@ -614,7 +615,7 @@ ErrVal fsops_emit_install_package(
     char *path = maybe_divert_path(raw_path, &src_diverted_prefixes, &dest_diverted_prefixes);
     defer free(path);
 
-    bool exists;
+    bool existent;
     bool matchesus;
     bool matchesother;
     char *otherpackage = NULL;
@@ -624,19 +625,19 @@ ErrVal fsops_emit_install_package(
       package,
       path,
       claim,
-      &exists,
+      &existent,
       &matchesus,
       &matchesother,
       &otherpackage
     );
 
-    if (exists) {
+    if (existent) {
       if (matchesus) {
-        // already exists and matches us, do nothing
+        // already existent and matches us, do nothing
       } else if (matchesother) {
         LOG_ERROR_ARGS(
           ERR_LEVEL_ERROR,
-          "%s %.*s: file conflict on %s: file exists and matches %s",
+          "%s %.*s: file conflict on %s: file existent and matches %s",
           op,
           (int)package.length,
           package.data,
@@ -700,12 +701,12 @@ ErrVal fsops_emit_install_package(
   }
 
   // if all good transfer ownership of newly created pkgs and zip
-  vec_fsop_append(fsops, &pkfsops);
-  vec_fsop_clear(&pkfsops);
+  vec_pushv(fsops, vec_as_slice(&pkfsops));
+  pkfsops.len = 0;
   vec_mz_zip_archive_ptr_push(zips, &pZip);
 
   // add to index
-  merge_claims_into_index(index, package, &claims, true);
+  merge_claims_into_index(index, csu(package), &claims, true);
   return ERR_OK;
 }
 
@@ -723,10 +724,10 @@ ErrVal fsops_emit_uninstall_package(
   // where to uninstall
   slice<const, uint8_t> sysroot,
   // protected paths
-  const Vec<const, slice<const, uint8_t>> *protected_paths
+  const Vec<const, Vec<const, uint8_t>> *protected_paths
 ) {
   bool changed_during_transaction = false;
-  if (!fileindex_contains_package(index, package, &changed_during_transaction)) {
+  if (!fileindex_contains_package(index, csu(package), &changed_during_transaction)) {
     LOG_ERROR_ARGS(
       ERR_LEVEL_ERROR,
       "%s %.*s: package %.*s %s",
@@ -757,13 +758,13 @@ ErrVal fsops_emit_uninstall_package(
     return ERR_UNKNOWN;
   }
   llrb_char_ptr_fileclaim claims;
-  fileclaims_collect(zip, op, package, sysroot, &claims);
+  fileclaims_collect(zip, op, csu(package), csu(sysroot), &claims);
   defer fileclaims_delete(&claims);
   mz_zip_reader_end(zip);
   free(zip);
 
   Vec<mut, FsOp> pkfsops;
-  vec_fsop_init(&pkfsops);
+  vec_init(&pkfsops);
   defer vec_drop(&pkfsops);
 
   // remember: we go in reverse direction than installation,
@@ -773,7 +774,7 @@ ErrVal fsops_emit_uninstall_package(
   char_ptr path;
   FileClaim claim;
   while (llrb_char_ptr_fileclaim_iter_prev(&iter, &path, &claim)) {
-    bool exists;
+    bool existent;
     bool matchesus;
     bool matchesother;
     char *otherpackage = NULL;
@@ -783,13 +784,13 @@ ErrVal fsops_emit_uninstall_package(
       package,
       path,
       claim,
-      &exists,
+      &existent,
       &matchesus,
       &matchesother,
       &otherpackage
     );
 
-    if (exists) {
+    if (existent) {
       if (matchesus) {
         if (matchesother) {
           // if it matches some other package too, we do nothing
@@ -837,10 +838,10 @@ ErrVal fsops_emit_uninstall_package(
     }
   }
 
-  remove_claims_from_index(index, package, &claims, true);
+  remove_claims_from_index(index, csu(package), &claims, true);
 
   // if all good transfer ownership of newly created pkgs
-  vec_fsop_append(fsops, &pkfsops);
-  vec_fsop_clear(&pkfsops);
+  vec_pushv(fsops, vec_as_slice(&pkfsops));
+  pkfsops.len = 0;
   return ERR_OK;
 }

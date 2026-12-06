@@ -1,8 +1,6 @@
-#ifndef html_a_parser_INCLUDED
-#define html_a_parser_INCLUDED
+#pragma once
 
-#include "instances/vec_uint8_t.h"
-#include "instances/vec_slice_uint8_t.h"
+#include "c5vec/vec.h5"
 
 typedef enum {
   LINK_ACC_ERR_OK = 0,
@@ -41,10 +39,9 @@ typedef enum {
 typedef struct {
   LinkAccState state;
   bool failed;
-  vec_uint8_t linkbuf;
-  vec_slice_uint8_t links;
+  Vec<mut, uint8_t> linkbuf;
+  Vec<mut, Vec<mut, uint8_t>> links;
 } LinkAccContext;
 
 LinkAccError link_acc(LinkAccContext *context, const uint8_t *buf, size_t len);
 
-#endif

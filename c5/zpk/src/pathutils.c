@@ -201,7 +201,7 @@ Vec<mut, uint8_t> joinslice(slice<const, uint8_t> s1, slice<const, uint8_t> s2) 
 }
 
 Vec<mut, uint8_t> joinpath_slice(slice<const, uint8_t> a, slice<const, uint8_t> b) {
-    char* out = joinpath_slice_str2(a, b);
+    char* out = joinpath_slice_str(a, b);
     return {
         .pData = (uint8_t*)out,
         .len = strlen(out),

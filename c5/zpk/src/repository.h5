@@ -8,7 +8,7 @@ bool version_is_greater(slice<const, uint8_t> a, slice<const, uint8_t> b);
 
 ErrVal resolve_package_paths_installed(
     llrb_char_ptr_resolvedpackage *resolved_packages,
-    const Vec<const, uint8_t>* installed_directory,
+    slice<const, uint8_t> installed_directory,
     const Vec<const, char*>* packages,
     bool none_is_all
 );
@@ -17,7 +17,7 @@ ErrVal resolve_and_fetch_package_paths_repositories(
     llrb_char_ptr_resolvedpackage *resolved_packages,
     const Vec<const, Vec<const, uint8_t>>* repositories,
     const Vec<const, char*>* packages,
-    const Vec<const, uint8_t>* cache_directory,
+    slice<const, uint8_t> cache_directory,
     bool none_is_all,
     bool download,
     const Vec<const, Vec<const, uint8_t>>* cacert_paths,

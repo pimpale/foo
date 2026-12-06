@@ -6,6 +6,7 @@
 #include "oscompatlayer.h"
 #include "pathutils.h5"
 #include "uri.h5"
+#include "csu.h"
 #include <asprintf/asprintf.h>
 #include <c5/eq.h5>
 #include <c5vec/vec.h5>
@@ -20,21 +21,6 @@
 #define SYSTEM_CONFIG_PATH "/etc/zpk.ini"
 #define USER_CONFIG_PATH "~/.zpk.ini"
 #define CONFIGURATION_FILE_NAME ".zpk.ini"
-
-static slice<const, uint8_t> str_to_slice(const char* str) {
-  return {
-    .data=(uint8_t*)str,
-    .length=strlen(str)
-  };
-}
-
-static char* slice_to_str(slice<const, uint8_t> s) {
-  char* out = malloc(s.length + 1);
-  assert(out != NULL);
-  memcpy(out, s, s.length);
-  out[s.length] = '\0';
-  return out;
-}
 
 // returns the dir of the file by stripping the last one
 static slice<const, uint8_t> getconfig_dir(char *config_path) {
@@ -78,11 +64,11 @@ resolve_path(slice<const, uint8_t> config_dir, slice<const, uint8_t> input, bool
   char *unnormalized;
   if (expand_tilde && can_expandtilde_slice(input)) {
     unnormalized =
-      joinpath_slice_str2(home, input[1 ...]);
+      joinpath_slice_str(home, input[1 ...]);
   } else if (path_is_absolute_portable((char *)input.data, input.length)) {
     unnormalized = slice_to_str(input);
   } else {
-    unnormalized = joinpath_slice_str2(config_dir, input);
+    unnormalized = joinpath_slice_str(config_dir, input);
   }
 
   char *out = abspath_portable(unnormalized);

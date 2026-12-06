@@ -1,15 +1,10 @@
-#include "html_a_parser.h"
-#include "instances/slice_uint8_t.h"
+#include "html_a_parser.h5"
 
 static LinkAccError push_link(LinkAccContext *context) {
-  slice_uint8_t slice = {
-    .data = context->linkbuf.pData,
-    .len = context->linkbuf.len,
-  };
-  if (vec_slice_uint8_t_push(&context->links, &slice) != VEC_ERR_OK) {
+  if (vec_push(&context->links, &context->linkbuf) != VEC_ERR_OK) {
     return LINK_ACC_ERR_NOMEM;
   }
-  if (vec_uint8_t_init(&context->linkbuf)) {
+  if (vec_init(&context->linkbuf)) {
     return LINK_ACC_ERR_NOMEM;
   }
   return LINK_ACC_ERR_OK;
@@ -341,7 +336,7 @@ LinkAccError link_acc(LinkAccContext *context, const uint8_t *buf, size_t len) {
             context->state = LINK_ACC_HTML_A_BEFORE_ATTR_NAME;
             break;
           default:
-            if (vec_uint8_t_push(&context->linkbuf, buf + i) != VEC_ERR_OK) {
+            if (vec_push(&context->linkbuf, buf + i) != VEC_ERR_OK) {
               context->failed = true;
               return LINK_ACC_ERR_NOMEM;
             }
@@ -359,7 +354,7 @@ LinkAccError link_acc(LinkAccContext *context, const uint8_t *buf, size_t len) {
             context->state = LINK_ACC_HTML_A_BEFORE_ATTR_NAME;
             break;
           default:
-            if (vec_uint8_t_push(&context->linkbuf, buf + i) != VEC_ERR_OK) {
+            if (vec_push(&context->linkbuf, buf + i) != VEC_ERR_OK) {
               context->failed = true;
               return LINK_ACC_ERR_NOMEM;
             }
