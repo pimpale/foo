@@ -28,7 +28,7 @@ static _Slice<const, uint8_t> str_to_slice(const char* str) {
 static char* slice_to_str(_Slice<const, uint8_t> s) {
   char* out = malloc(s.length + 1);
   assert(out != NULL);
-  memcpy(out, s, s.length);
+  memcpy(out, s.data, s.length);
   out[s.length] = '\0';
   return out;
 }

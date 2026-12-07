@@ -97,7 +97,7 @@ resolve_path_uri(
     PANIC();
   }
 
-  if (!eq(parsed.scheme, pu8"file:")) {
+  if (!eq(&parsed.scheme, &pu8"file:"[...])) {
     Vec<mut, uint8_t> out;
     if(vec_from_slice(&out, input) != VEC_ERR_OK) {
       LOG_ERROR(ERR_LEVEL_FATAL, "failed to resolve relative URI: ran out of memory");

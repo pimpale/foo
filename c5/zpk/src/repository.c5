@@ -69,7 +69,7 @@ static bool package_data(
   if (parsed->entry.length < suffix.length) {
     return false;
   }
-  if (memcmp(parsed->entry.data + (parsed->entry.length - suffix.length), suffix, suffix.length) != 0) {
+  if (memcmp(parsed->entry.data + (parsed->entry.length - suffix.length), suffix.data, suffix.length) != 0) {
     return false;
   }
   slice<const, uint8_t> suffixless = parsed->entry[... parsed->entry.length - suffix.length];
@@ -291,12 +291,12 @@ static void populate_repository(RepositoryCallbackData *r) {
   assert(parse_succeeded);
 
   HttpProtocol protocol;
-  if (eq(repo_uri.scheme, "file:")) {
+  if (eq(&repo_uri.scheme, &"file:"[...])) {
     populate_file(r, repo_uri.path);
     return;
-  } else if (eq(repo_uri.scheme, "http:")) {
+  } else if (eq(&repo_uri.scheme, &"http:"[...])) {
     protocol = HTTP_PROTOCOL_HTTP;
-  } else if (eq(repo_uri.scheme, "https:")) {
+  } else if (eq(&repo_uri.scheme, &"https:"[...])) {
     protocol = HTTP_PROTOCOL_HTTPS;
   } else {
     LOG_ERROR_ARGS(
@@ -404,7 +404,7 @@ static void download_file(FileDownloadCallbackData *d) {
   defer free(path_asciiz);
 
   HttpProtocol protocol;
-  if (eq(d->rp->source_uri.scheme, "file:")) {
+  if (eq(&d->rp->source_uri.scheme, &"file:"[...])) {
     LOG_ERROR_ARGS(
       ERR_LEVEL_DEBUG,
       cn"download: copying file: from %s to %s",
@@ -418,9 +418,9 @@ static void download_file(FileDownloadCallbackData *d) {
     }
     d->status = ERR_OK;
     return;
-  } else if (eq(d->rp->source_uri.scheme, "http:")) {
+  } else if (eq(&d->rp->source_uri.scheme, &"http:"[...])) {
     protocol = HTTP_PROTOCOL_HTTP;
-  } else if (eq(d->rp->source_uri.scheme, "https:")) {
+  } else if (eq(&d->rp->source_uri.scheme, &"https:"[...])) {
     protocol = HTTP_PROTOCOL_HTTPS;
   } else {
     LOG_ERROR_ARGS(
