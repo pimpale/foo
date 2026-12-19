@@ -422,7 +422,7 @@ static bool normalize_uri_path(slice<const, uint8_t> in, Vec<mut, uint8_t> *o) {
       while (n < rem && p[n] != '/') {
         n++;
       }
-      vec_pushv(o, p[...n]);
+      vec_pushv(o, p[...n-1]);
       i += n;
     }
   }
@@ -444,7 +444,7 @@ resolve_path(slice<const, uint8_t> base, bool base_has_authority, slice<const, u
       for (size_t i_r = base.length; i_r > 0; i_r--) {
         size_t i = base.length - i_r;
         if (base[i] == '/') {
-          base_prefix = base[...i+1];
+          base_prefix = base[...i];
         }
       }
       merged = joinslice(base_prefix, ref);

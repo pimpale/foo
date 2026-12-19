@@ -34,6 +34,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include "csu.h"
 
 static void free_trust_anchor(br_x509_trust_anchor *anchor, void* idk) {
@@ -91,7 +92,7 @@ static void blob_append(void *context, const void *buf, size_t len) {
   if (collector->failed) {
     return;
   }
-  if (vec_pushv(&collector->bytes, ((uint8_t*)buf)[... len]) != 0) {
+  if (vec_pushv(&collector->bytes, ((uint8_t*)buf)[... len-1]) != 0) {
     collector->failed = true;
   }
 }
@@ -209,7 +210,7 @@ decode_pem(Vec<mut, br_x509_trust_anchor> *anchors, const uint8_t *buf, size_t l
         const char *name = br_pem_decoder_name(&decoder);
         certificate = strcmp(name, cn"CERTIFICATE") == 0 || strcmp(name, cn"X509 CERTIFICATE") == 0;
         in_object = true;
-        vec_clear(&object.bytes, .drop_vt=NULL);
+        vec_clear(&object.bytes);
         br_pem_decoder_setdest(&decoder, certificate ? blob_append : NULL, &object);
         break;
       }

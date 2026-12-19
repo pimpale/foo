@@ -1,0 +1,27 @@
+#pragma once
+
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+#include <c5/drop.h>
+
+enum LlrbError {
+    LLRB_ERR_OK = 0,
+    LLRB_ERR_OUT_OF_MEMORY
+};
+
+mono forall<constness C, type K, type V>
+struct LlrbNode {
+    K key;
+    V value;
+    LlrbNode<C, K, V> *left;
+    LlrbNode<C, K, V> *right;
+    LlrbNode<C, K, V> *parent;
+};
+
+forall<constness C, type K, type V>
+struct Llrb {
+    LlrbNode<C, K, V>* root;
+    size_t len;
+};
+

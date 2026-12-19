@@ -111,7 +111,7 @@ resolve_path_uri(
   parsed.path = vec_as_slice(&parsed_path_owned);
 
   Vec<mut, uint8_t> output;
-  if (!encode_uri(&output, parsed)) {
+  if (vec_init(&output) != VEC_ERR_OK || !encode_uri(&output, parsed)) {
     LOG_ERROR(ERR_LEVEL_FATAL, "failed to resolve relative URI: ran out of memory");
     PANIC();
   }
@@ -251,7 +251,7 @@ static void maybe_apply_config_file(
     // existing repositories with the ones in the config file:
     LOG_ERROR_ARGS(ERR_LEVEL_DEBUG, "%s: repositories vector reset", path);
 
-    drop(&config->repositories);
+    vec_clear(&config->repositories);
     for (size_t i = 0; i < val->value.array->len; i++) {
       TomlValue *elem = val->value.array->elements[i];
       if (elem->type != TOML_STRING) {
@@ -501,7 +501,7 @@ static void resolve_configuration(
         break;
       }
       char *config_path;
-      asprintf(&config_path, "%.*s/%s", (int)(i), cwd, CONFIGURATION_FILE_NAME);
+      asprintf(&config_path, "%.*s/%s", (int)(i), cwd.data, CONFIGURATION_FILE_NAME);
       maybe_apply_config_file(config, config_path, false, home);
       free(config_path);
     }

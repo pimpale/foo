@@ -1,6 +1,8 @@
 #pragma once
 
 #include <stdlib.h>
+#include <string.h>
+#include <assert.h>
 #include "instances/slice_uint8_t.h"
 
 // tempory porting aids

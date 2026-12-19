@@ -182,13 +182,18 @@ const char *maybesep(const char *in) {
 
 forall<constness C>
 slice<C, uint8_t> basename_slice(slice<C, uint8_t> input) {
-  char *c = strrchr((char*)input.data, '/');
-  assert(c != NULL);
-  return {
-    .data=(C uint8_t*)c + 1,
-    .length=strlen(c+1)
-  };
+  for(size_t i_r = 0; i_r < input.length; i_r++) {
+    size_t i = input.length-i_r-1;
+    if(input[i] == '/') {
+      return {
+        .data = input.data+i+1,
+        .length = input.length - i -1
+      };
+    }
+  }
+  return {};
 }
+
 Vec<mut, uint8_t> joinslice(slice<const, uint8_t> s1, slice<const, uint8_t> s2) {
   size_t nlen = s1.length + s2.length;
   uint8_t *ptr = malloc(nlen);

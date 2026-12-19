@@ -13,7 +13,10 @@ BUILD_DIR ?= ./build/$(PLATFORM)
 SRC_DIRS ?= src vendor platsrc/$(PLATFORM)
 
 SRCS := $(shell find $(SRC_DIRS) -type f -name *.c -o -name *.c5)
+RPOS := $(SRCS:%=$(BUILD_DIR)/%.rpo)
 OBJS := $(SRCS:%=$(BUILD_DIR)/%.o)
+INST_OBJS := $(SRCS:%=$(BUILD_DIR)/%.inst.o)
+
 
 INC_FLAGS := -Isrc -isystem vendor
 
@@ -22,14 +25,16 @@ DEFINES := -DMINIZ_NO_ZLIB_COMPATIBLE_NAMES
 LDFLAGS := 
 
 C5C := c5proc
-
 C5FLAGS ?= $(INC_FLAGS) $(DEFINES)
 
-CC := clang
-CFLAGS ?= $(INC_FLAGS) $(DEFINES) -std=c2y -fdefer-ts -MMD -MP -O0 -g3 -Wall -Weverything -pedantic \
- -Wno-padded -Wno-switch-enum -Wno-declaration-after-statement -Wno-unsafe-buffer-usage \
- -Wno-implicit-void-ptr-cast -Wno-pre-c2y-compat -Wno-pre-c23-compat -Wno-pre-c11-compat \
- -Wno-switch-default -Wno-disabled-macro-expansion -Wno-nrvo
+CC := c5proc
+CFLAGS ?= $(INC_FLAGS) $(DEFINES)
+
+# CC := clang
+# CFLAGS ?= $(INC_FLAGS) $(DEFINES) -std=c2y -fdefer-ts -MMD -MP -O0 -g3 -Wall -Weverything -pedantic \
+#  -Wno-padded -Wno-switch-enum -Wno-declaration-after-statement -Wno-unsafe-buffer-usage \
+#  -Wno-implicit-void-ptr-cast -Wno-pre-c2y-compat -Wno-pre-c23-compat -Wno-pre-c11-compat \
+#  -Wno-switch-default -Wno-disabled-macro-expansion -Wno-nrvo
 
 
 ifeq ($(PLATFORM),windows)
@@ -39,23 +44,35 @@ LDFLAGS += $(CROSSFLAGS) -fuse-ld=lld -lws2_32
 endif
 
 ifeq ($(PLATFORM),posix)
+ifeq ($(CC),clang)
 CFLAGS  += -fsanitize=address
 LDFLAGS += -fsanitize=address
 endif
+endif
 
-# c5 source
+# c5 source (compiles to .o and .rpo)
 $(BUILD_DIR)/%.c5.o: %.c5
 	$(MKDIR_P) $(dir $@)
-	$(C5C) $(C5FLAGS) -c $< -o $@
+	$(C5C) $(C5FLAGS) -frepo -c $< -o $(BUILD_DIR)/$*.c5.o
 
 # c source
 $(BUILD_DIR)/%.c.o: %.c
 	$(MKDIR_P) $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(CC) $(CFLAGS) -frepo -c $< -o $(BUILD_DIR)/$*.c.o
 
-# Compile C sources under src with the C5 compiler.
-$(BUILD_DIR)/src/%.c.o: CC = $(C5C)
-$(BUILD_DIR)/src/%.c.o: CFLAGS = $(C5FLAGS)
+# the record is written beside the object, by the same compilation
+$(BUILD_DIR)/%.rpo: $(BUILD_DIR)/%.o ;
+
+# the one global step
+$(BUILD_DIR)/collect.stamp: $(RPOS)
+	$(C5C) --collect $(RPOS)
+	touch $@
+
+$(BUILD_DIR)/%.inst.list: $(BUILD_DIR)/collect.stamp ;
+
+# build the instantiation objects
+$(INST_OBJS): $(BUILD_DIR)/%.inst.o: % $(BUILD_DIR)/%.inst.list $(BUILD_DIR)/%.o
+	$(C5C) $(C5FLAGS) -c --instantiate=$(BUILD_DIR)/$*.inst.list -o $@ $<
 
 # supress warnings on vendored libs
 $(BUILD_DIR)/vendor/%.c.o: CFLAGS += -w
@@ -70,8 +87,11 @@ else
 TARGET_EXEC ?= $(TARGET_NAME)
 endif
 
-$(BUILD_DIR)/$(TARGET_EXEC): $(OBJS)
-	$(CC) $(OBJS) -o $@ $(LDFLAGS)
+$(BUILD_DIR)/$(TARGET_EXEC): $(OBJS) $(INST_OBJS)
+	$(CC) $(OBJS) $(INST_OBJS) -o $@ $(LDFLAGS)
+
+
+.DEFAULT_GOAL := $(BUILD_DIR)/$(TARGET_EXEC)
 
 .PHONY: clean
 clean:

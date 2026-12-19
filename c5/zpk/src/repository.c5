@@ -72,13 +72,19 @@ static bool package_data(
   if (memcmp(parsed->entry.data + (parsed->entry.length - suffix.length), suffix.data, suffix.length) != 0) {
     return false;
   }
-  slice<const, uint8_t> suffixless = parsed->entry[... parsed->entry.length - suffix.length];
+  slice<const, uint8_t> suffixless = {
+    parsed->entry.data,
+    parsed->entry.length - suffix.length 
+  };
 
   parsed->version = package_version_blob(suffixless);
   if (parsed->version.data == NULL) {
     return false;
   }
-  parsed->name = parsed->entry[... parsed->entry.length - (1 + parsed->version.length + suffix.length)];
+  parsed->name = (slice<const, uint8_t>){
+    .data=parsed->entry.data,
+    .length=parsed->entry.length - (1 + parsed->version.length + suffix.length)
+  };
   return true;
 }
 
@@ -356,6 +362,7 @@ static void populate_repository(RepositoryCallbackData *r) {
           continue;
         }
         Vec<mut, uint8_t> resolved_link;
+        vec_init(&resolved_link);
         if (!resolve_uri_ref(&repo_uri, &link_parsed, &resolved_link)) {
           LOG_ERROR_ARGS(
             ERR_LEVEL_DEBUG,
@@ -492,7 +499,7 @@ ErrVal resolve_package_paths_installed(
 
   ErrVal rnpe = resolve_newest_packages(
     resolved_packages,
-    (&installedrepo)[...1],
+    (&installedrepo)[...0],
     packages,
     none_is_all,
     installed_directory
