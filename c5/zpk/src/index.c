@@ -17,6 +17,7 @@
 #include "repository.h5"
 #include "csu.h"
 #include <c5.h>
+#include <c5/global_allocator.h5>
 
 // free a claims tree including its path keys
 void fileclaims_delete(Llrb<const, char*, FileClaim> *claims) {
@@ -78,8 +79,8 @@ void fileclaims_collect(
   mz_zip_archive *zip,
   // logging only
   const char *op,
-  slice_uint8_t package,
-  slice_uint8_t sysroot,
+  slice<const, uint8_t> package,
+  slice<const, uint8_t> sysroot,
   Llrb<char*, FileClaim> *claims
 ) {
   llrb_new(claims);
@@ -155,7 +156,7 @@ COLLECT_ONE_FILE:
 
 bool fileindex_contains_package(
   FileIndex *fileindex,
-  slice_uint8_t package,
+  slice<const, uint8_t> package,
   bool *changed_during_transaction
 ) {  
   PackageData packagedata;
@@ -174,38 +175,44 @@ bool fileindex_contains_package(
 // if the package already exists, don't crash
 void merge_claims_into_index(
   FileIndex *fileindex,
-  slice_uint8_t package,
-  Llrb<const, char*, FileClaim> *claims,
-  bool simulate_installed
+  slice<const, uint8_t> package,
+  Llrb<mut, char*, FileClaim> *claims,
+  bool simulate_installed,
 ) {
 
   {
-    llrb_slice_uint8_t_packagedata *packages = &fileindex->packages;
-    slice_uint8_t owned_package_basename;
-    if (slice_uint8_t_dup(&package, &owned_package_basename) != SLICE_ERR_OK) {
+    Llrb<mut, Vec<mut, uint8_t>, PackageData> *packages = &fileindex->packages;
+    Vec<mut, uint8_t> owned_package_basename;
+    if(vec_from_slice(&owned_package_basename, &package) != VEC_ERR_OK) {
       assert(false);
     }
-    PackageData packagedata_ins = {
-      .installed = true,
-      .changed_during_transaction = simulate_installed,
-    };
-    if (
-      llrb_slice_uint8_t_packagedata_insert(packages, &owned_package_basename, &packagedata_ins)
-      == NULL
-    ) {
-      // the package already existed, we can free this
-      // but remember: it can be the case that the package exists in the map but
-      // was uninstalled in a prior transaction
-      defer free(owned_package_basename.data);
 
-      PackageData *packagedata_cur;
-      bool got_ref =
-        llrb_slice_uint8_t_packagedata_get_ref(packages, &owned_package_basename, &packagedata_cur);
-      assert(got_ref);
+    PackageData *packagedata_cur;
+    switch(llrb_insert(
+      packages, 
+      &owned_package_basename, 
+      &(PackageData) {
+        .installed = true,
+        .changed_during_transaction = simulate_installed,
+      },
+      &packagedata_cur
+    )) {
+      case LLRB_ERR_OK:
+        break;
+      case LLRB_ERR_EXISTS: {
+        // the package already existed, we can free this
+        // but remember: it can be the case that the package exists in the map but
+        // was uninstalled in a prior transaction
+        defer drop_vec(&owned_package_basename);
 
-      // now set the current value of the packagedata, overwriting
-      packagedata_cur->installed = true;
-      packagedata_cur->changed_during_transaction = simulate_installed;
+        // now set the current value of the packagedata, overwriting
+        packagedata_cur->installed = true;
+        packagedata_cur->changed_during_transaction = simulate_installed;
+        break;
+      }
+      default:
+        assert(false);
+        break;
     }
   }
 
@@ -245,11 +252,11 @@ void merge_claims_into_index(
 // errors
 void remove_claims_from_index(
   FileIndex *fileindex,
-  slice_uint8_t package,
+  slice<const, uint8_t> package,
   llrb_char_ptr_fileclaim *claims,
   bool simulate_uninstall
 ) {
-  llrb_slice_uint8_t_packagedata *packages = &fileindex->packages;
+  Llrb<mut, Vec<mut, uint8_t>, PackageData> *packages = &fileindex->packages;
 
   PackageData *packagedata;
   if (!llrb_slice_uint8_t_packagedata_get_ref(packages, &package, &packagedata)) {
@@ -288,9 +295,9 @@ void remove_claims_from_index(
 // the files in it
 // only_installed (mandatory for now) only builds the index with installed files
 // (useful for ownership tests)
-ErrVal fileindex_build(FileIndex *fileindex, slice_uint8_t sysroot, slice_uint8_t pkgs_path) {
-  llrb_slice_uint8_t_packagedata *packages = &fileindex->packages;
-  llrb_slice_uint8_t_packagedata_new(packages);
+ErrVal fileindex_build(FileIndex *fileindex, slice<const, uint8_t> sysroot, slice<const, uint8_t> pkgs_path) {
+  Llrb<mut, Vec<mut, uint8_t>, PackageData> *packages = &fileindex->packages;
+  llrb_new(packages);
 
   llrb_path_indexdata *index = &fileindex->index;
   llrb_path_indexdata_new(index);
@@ -303,7 +310,7 @@ ErrVal fileindex_build(FileIndex *fileindex, slice_uint8_t sysroot, slice_uint8_
   llrb_char_ptr_resolvedpackage_new(&installed_packages);
   defer llrb_char_ptr_resolvedpackage_delete_and_freeowned(&installed_packages);
 
-  if (resolve_package_paths_installed(&installed_packages, usc(pkgs_path), NULL, true) != ERR_OK) {
+  if (resolve_package_paths_installed(&installed_packages, pkgs_path, NULL, true) != ERR_OK) {
     return ERR_UNKNOWN;
   }
 
@@ -323,9 +330,9 @@ ErrVal fileindex_build(FileIndex *fileindex, slice_uint8_t sysroot, slice_uint8_
       );
       continue;
     }
-    llrb_char_ptr_fileclaim claims;
-    fileclaims_collect(&zip, "index", csu(rp.package.name), sysroot, &claims);
-    merge_claims_into_index(fileindex, csu(rp.package.name), &claims, false);
+    Llrb<mut, char*, FileClaim> claims;
+    fileclaims_collect(&zip, "index", rp.package.name, sysroot, &claims);
+    merge_claims_into_index(fileindex, rp.package.name, &claims, false);
     fileclaims_delete(&claims);
   }
   return ERR_OK;
@@ -400,7 +407,7 @@ FileStatus *fileindex_ensure_actual(
   const char *fullpath,
   // logging purposes only
   const char *op,
-  slice_uint8_t package
+  slice<const, uint8_t> package
 ) {
   bool created;
   FileStatus *status = fileindex_status_or_default(fileindex, fullpath, &created);
