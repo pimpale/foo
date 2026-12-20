@@ -1,0 +1,87 @@
+#pragma once
+
+#include <miniz/miniz.h>
+#include <c5llrb/llrb.h5>
+#include "error.h"
+
+typedef struct {
+  uint32_t file_index; // entry's index in the zip; meaningless for implied
+                       // parent directories
+  uint32_t crc32;      // 0 for directories
+  bool is_directory;
+} FileClaim;
+
+
+typedef struct {
+    // whether the package is installed
+    bool installed;
+    // if the install state is something that changed during the transaction 
+    bool changed_during_transaction;
+} PackageData;
+
+typedef struct {
+  bool existent;
+  bool changed_during_transaction;
+  // these 2 are only defined if it actually exists
+  bool is_directory;
+  uint32_t crc32; // only defined if is_directory == false
+} FileStatus;
+
+typedef struct {
+  // Map<PackagePath, FileClaim>
+  llrb_char_ptr_fileclaim claims;
+} IndexData;
+
+
+struct FileIndex {
+  Llrb<mut, Vec<mut, uint8_t>, PackageData> packages;
+  Llrb<char*, IndexData> index;
+  Llrb<char* FileStatus> statuses;
+};
+
+// file index manipulation ops
+ErrVal fileindex_build(FileIndex *index, slice<const, uint8_t> sysroot, slice<const, uint8_t> pkgs_path);
+void fileindex_delete(FileIndex *index);
+
+bool fileindex_contains_package(
+  FileIndex *index,
+  slice<const, uint8_t> package_basename,
+  bool *changed_during_transaction
+);
+
+FileStatus *fileindex_status_or_default(FileIndex *index, const char *fullpath, bool *created);
+
+FileStatus *fileindex_ensure_actual(
+  FileIndex *index,
+  const char *fullpath,
+  const char *op,
+  slice<const, uint8_t> package
+);
+
+// claim trees
+
+// collect all explicit (listed in zip) and implicit (parent directory) claims.
+void fileclaims_collect(
+  mz_zip_archive *zip,
+  // logging only
+  const char *op,
+  slice<const, uint8_t> package,
+  slice<const, uint8_t> sysroot,
+  llrb_char_ptr_fileclaim *claims
+);
+void fileclaims_delete(llrb_char_ptr_fileclaim *claims);
+
+// claim-tree file-index interactions
+void merge_claims_into_index(
+  FileIndex *index,
+  slice<const, uint8_t> package,
+  llrb_char_ptr_fileclaim *claims,
+  bool simulate_installed
+);
+
+void remove_claims_from_index(
+  FileIndex *index,
+  slice<const, uint8_t> package_basename,
+  llrb_char_ptr_fileclaim *claims,
+  bool simulate_uninstall
+);

@@ -1,53 +1,54 @@
 #pragma once
 
-#pragma once
-
+#include <stddef.h>
 #include <stdint.h>
 
 forall<type T>
 exists<constness C, type E>
 struct Ord {
   C E* env;
+  // returns 0 when equal
+  // < 0 when v1 < v2
+  // > 0 when v1 > v2
   int (*ord)(const T* v1, const T* v2, C E* env);
 };
 
 forall<type T>
-static int ord(const T* v1, const T* v2, implicit const Eq<T>* ord_vt) {
+[[selectany]] int ord(const T* v1, const T* v2, implicit const Ord<T>* ord_vt) {
   {auto ord_env, auto ord_fn } = *ord_vt;
   return ord_fn(v1, v2, ord_env);
 }
 
 
 // some impls for basic ints
-
-static bool ord_uint8_t(const uint8_t* a, const uint8_t* b, const void* env) {
-  return *a == *b;
+[[selectany]] int ord_uint8_t(const uint8_t* a, const uint8_t* b, const void* env) {
+  return (int)*a - (int)*b;
 }
 
-given static const Ord<uint8_t> ORD_UINT8_T = {
+[[selectany]] given const Ord<uint8_t> ORD_UINT8_T = {
   .env=NULL,
   .ord=ord_uint8_t,
 };
 
 
-// impl for slice
+// lexicographic
 mono forall<type T>
-static bool eq_slice(const slice<const, T>* a, const slice<const, T>* b, const Eq<T>* inner_eq) {
-  if(a->length != b->length) {
-    return false;
-  }
-  for(size_t i = 0; i < a->length; i++) {
-    if(!eq(a->data + i, b->data + i, .eq_vt=inner_eq)) {
-      return false;
+[[selectany]] int ord_slice(const slice<const, T>* a, const slice<const, T>* b, const Ord<T>* inner_ord) {
+  size_t common = a->length < b->length ? a->length : b->length;
+  for(size_t i = 0; i < common; i++) {
+    int cmp = ord(a->data + i, b->data + i, .ord_vt=inner_ord);
+    if(cmp != 0) {
+      return cmp;
     }
   }
-  return true;
+  return (a->length > b->length) - (a->length < b->length);
 }
 
 mono forall<type T>
-given static const Eq<slice<const, T>> DERIVED_EQ_SLICE(const Eq<T>* inner_eq) {
+[[selectany]]
+given const Ord<slice<const, T>> DERIVED_ORD_SLICE(const Ord<T>* inner_ord) {
   return {
-    .env=inner_eq,
-    .eq=eq_slice<T>
+    .env=inner_ord,
+    .ord=ord_slice<T>
   };
 }

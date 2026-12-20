@@ -212,7 +212,7 @@ static ErrVal compute_match_status(
     FileClaim claim1;
     while (llrb_char_ptr_fileclaim_iter_next(&iter, &package1, &claim1)) {
       slice<const, uint8_t> package1_slice = str_to_slice(package1);
-      if (eq(&package1_slice, &package) == 0) {
+      if (eq(&package1_slice, &package)) {
         continue;
       }
       if (is_match(*filestatus, claim1)) {

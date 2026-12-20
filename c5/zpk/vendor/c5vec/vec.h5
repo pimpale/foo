@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdlib.h>
+#include <c5/allocator.h5>
 #include <c5/drop.h5>
 
 enum VecError {
@@ -16,16 +17,16 @@ struct Vec {
 };
 
 mono forall<type T>
-VecError vec_init_cap(Vec<mut, T> *vec, size_t cap);
+VecError vec_init_cap(Vec<mut, T> *vec, size_t cap, implicit const Allocator *allocator);
 
 mono forall<type T>
-VecError vec_init(Vec<mut, T> *vec);
+VecError vec_init(Vec<mut, T> *vec, implicit const Allocator* allocator );
 
 mono forall<type T>
-VecError vec_pushv(Vec<mut, T> *vec, slice<const, T> src);
+VecError vec_pushv(Vec<mut, T> *vec, slice<const, T> src, implicit const Allocator* allocator );
 
 mono forall<type T>
-VecError vec_push(Vec<mut, T> *vec, const T *src);
+VecError vec_push(Vec<mut, T> *vec, const T *src, implicit const Allocator* allocator );
 
 mono forall<type T>
 VecError vec_from_slice(Vec<mut, T> *vec, slice<const, T> in);
@@ -33,8 +34,13 @@ VecError vec_from_slice(Vec<mut, T> *vec, slice<const, T> in);
 mono forall<type T>
 void vec_pop(Vec<mut, T> *vec, T *dest);
 
+// drops recursively
 mono forall<type T>
 void vec_clear(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt);
+
+// doesnt drop recursively
+mono forall<type T>
+void vec_truncate(Vec<mut, T> *vec);
 
 mono forall<type T>
 void vec_get(const Vec<const, T> *vec, size_t i, T *dest);
@@ -52,10 +58,19 @@ mono forall<type T>
 size_t vec_len(const Vec<const, T> *vec);
 
 mono forall<type T>
-void vec_drop(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt);
+void vec_drop(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt, implicit const Allocator* allocator);
 
 forall<type T>
 void vec_delete(Vec<mut, T> *vec);
 
+forall<type T>
+struct VecDropEnv {
+  const Drop<T>* drop_vt;
+  Allocator* allocator;
+};
+
 mono forall<type T>
-given Drop<Vec<mut, T>> DERIVED_DROP_VEC(const Drop<T>* inner_vt);
+given VecDropEnv<T> DERIVED_VECDROPENV(const Drop<T>* drop_vt, const Allocator* allocator);
+
+mono forall<type T>
+given Drop<Vec<mut, T>> DERIVED_DROP_VEC(const VecDropEnv<T>* inner_vt);

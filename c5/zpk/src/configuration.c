@@ -425,7 +425,7 @@ static void apply_env_config(ZpkConfiguration *config, slice<const, uint8_t> cwd
 
   env = getenv("ZPK_CACHED_PKGS_PATH");
   if (env != NULL) {
-    free(&config->cached_pkgs_path);
+    drop(&config->cached_pkgs_path);
     config->cached_pkgs_path = resolve_path(cwd, str_to_slice(env), true, home);
   }
 
@@ -886,22 +886,29 @@ void parse_args(int argc, char **argv, ZpkConfiguration *config, ZpkOperation *o
   }
 }
 
+void delete_charvec(Vec<mut, char*>* targets) {
+  for(size_t i = 0; i < vec_len(targets); i++) {
+    free(*vec_at(targets, i));
+  }
+  vec_delete(targets);
+}
+
 void delete_zpkoperation(ZpkOperation *op) {
   switch (op->op) {
     case ZPK_OP_ADD:
-      vec_delete(&op->add.targets);
+      delete_charvec(&op->add.targets);
       break;
     case ZPK_OP_DEL:
-      vec_delete(&op->del.targets);
+      delete_charvec(&op->del.targets);
       break;
     case ZPK_OP_UPGRADE:
-      vec_delete(&op->upgrade.targets);
+      delete_charvec(&op->upgrade.targets);
       break;
     case ZPK_OP_FIX:
-      vec_delete(&op->fix.targets);
+      delete_charvec(&op->fix.targets);
       break;
     case ZPK_OP_FETCH:
-      vec_delete(&op->fetch.targets);
+      delete_charvec(&op->fetch.targets);
       free(op->fetch.output_dir);
       break;
     case ZPK_OP_OWNER:

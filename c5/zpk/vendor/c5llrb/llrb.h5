@@ -1,27 +1,199 @@
 #pragma once
 
-#include <stdlib.h>
-#include <string.h>
-#include <assert.h>
-#include <c5/drop.h>
+// Owning left-leaning red-black tree, ordered by Ord<K>.
+//
+// The tree struct is caller-owned. Keys and values are copied into nodes that
+// come from a TypedAllocator for the node type, passed to each call that
+// allocates or frees. Every call on one tree must use the same allocator.
+//
+// Node addresses are stable from insertion until removal, so pointers to
+// entries and values stay valid until that entry is removed.
+
+#include <stddef.h>
+#include <c5/ord.h5>
+#include <c5/drop.h5>
+#include <c5/allocator.h5>
+#include <c5/iter.h5>
 
 enum LlrbError {
     LLRB_ERR_OK = 0,
-    LLRB_ERR_OUT_OF_MEMORY
+    LLRB_ERR_OUT_OF_MEMORY,
+    // the key is already in the tree
+    LLRB_ERR_EXISTS
 };
 
-mono forall<constness C, type K, type V>
-struct LlrbNode {
-    K key;
+// What iteration yields. The key is const: changing it would break the order.
+mono forall<type K, type V>
+struct LlrbEntry {
+    const K key;
     V value;
-    LlrbNode<C, K, V> *left;
-    LlrbNode<C, K, V> *right;
-    LlrbNode<C, K, V> *parent;
 };
 
-forall<constness C, type K, type V>
+// Complete so an allocator can be declared for it. Treat the fields as
+// private; the only direct-node operations are llrb_extract and
+// llrb_insert_node.
+mono forall<type K, type V>
+struct LlrbNode {
+    LlrbEntry<K, V> entry;
+    LlrbNode<K, V> *left;
+    LlrbNode<K, V> *right;
+    LlrbNode<K, V> *parent;
+    bool red;
+};
+
+forall<covariant constness C, type K, type V>
 struct Llrb {
-    LlrbNode<C, K, V>* root;
+    C LlrbNode<K, V>* root;
     size_t len;
 };
 
+// initialize new llrb
+forall<type K, type V>
+void llrb_init(Llrb<mut, K, V> *tree);
+
+// delete llrb without freeing its keys or values
+mono forall<type K, type V>
+void llrb_delete(
+    Llrb<mut, K, V> *tree,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+);
+
+// drop all of the data while keeping the llrb data structure
+mono forall<type K, type V>
+void llrb_clear(
+    Llrb<mut, K, V> *tree,
+    implicit const Drop<K>* drop_k,
+    implicit const Drop<V>* drop_v,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+);
+
+forall<type K, type V>
+size_t llrb_len(const Llrb<const, K, V> *tree);
+
+// Inserts copies of *key and *value. On LLRB_ERR_EXISTS the tree is
+// unchanged. When slot is not NULL it receives a pointer to the value stored
+// under the key: the new one, or the one already there.
+mono forall<type K, type V>
+LlrbError llrb_insert(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    const V* value,
+    V** slot,
+    implicit const Ord<K>* ord_k,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+);
+
+// Removes *key. old_key and old_value each receive the removed entry's copy
+// when not NULL; neither is dropped. Returns false if the key was not found.
+mono forall<type K, type V>
+bool llrb_remove(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    K* old_key,
+    V* old_value,
+    implicit const Ord<K>* ord_k,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+);
+
+mono forall<type K, type V>
+bool llrb_get(
+    const Llrb<const, K, V> *tree,
+    const K* key,
+    V* value,
+    implicit const Ord<K>* ord_k
+);
+
+// pointer to the value stored under *key, or NULL
+mono forall<constness C, type K, type V>
+C V* llrb_get_ref(
+    const Llrb<C, K, V> *tree,
+    const K* key,
+    implicit const Ord<K>* ord_k
+);
+
+// Greatest entry whose key is <= *key. found_key and value may be NULL.
+mono forall<type K, type V>
+bool llrb_floor(
+    const Llrb<const, K, V> *tree,
+    const K* key,
+    K* found_key,
+    V* value,
+    implicit const Ord<K>* ord_k
+);
+
+// Allocation-free relink pair. llrb_extract removes *key like llrb_remove but
+// hands back the unlinked node instead of freeing it. llrb_insert_node inserts
+// *key and *value using that node's storage, so it cannot run out of memory;
+// on LLRB_ERR_EXISTS the node stays the caller's. Together they move an entry
+// between two trees of the same type with only pointer work.
+mono forall<type K, type V>
+bool llrb_extract(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    V* old_value,
+    LlrbNode<K, V>** node_out,
+    implicit const Ord<K>* ord_k
+);
+
+mono forall<type K, type V>
+LlrbError llrb_insert_node(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    const V* value,
+    LlrbNode<K, V>* node,
+    V** slot,
+    implicit const Ord<K>* ord_k
+);
+
+// Intended for tests and diagnostics: checks ordering, parent links, left
+// leaning, red adjacency, black height, and the recorded node count.
+mono forall<type K, type V>
+bool llrb_valid(const Llrb<const, K, V> *tree, implicit const Ord<K>* ord_k);
+
+// A range of entries in ascending key order, consumed from either end:
+// llrb_iter_next takes the least remaining entry and llrb_iter_next_back the
+// greatest. Allocation-free. Mutating the tree invalidates it.
+forall<covariant constness C, type K, type V>
+struct LlrbIter {
+    C LlrbNode<K, V>* front;
+    C LlrbNode<K, V>* back;
+    bool done;
+};
+
+// every entry
+mono forall<constness C, type K, type V>
+LlrbIter<C, K, V> llrb_iter(const Llrb<C, K, V> *tree);
+
+// The entries with *low <= key <= *high. A NULL bound leaves that side open.
+mono forall<constness C, type K, type V>
+LlrbIter<C, K, V> llrb_range(
+    const Llrb<C, K, V> *tree,
+    const K* low,
+    const K* high,
+    implicit const Ord<K>* ord_k
+);
+
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next(LlrbIter<C, K, V>* iter);
+
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next_back(LlrbIter<C, K, V>* iter);
+
+// the same two with the shape the Iter and IterBack vtables want
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next_vt(LlrbIter<C, K, V>* iter, const void* env);
+
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next_back_vt(LlrbIter<C, K, V>* iter, const void* env);
+
+mono forall<constness C, type K, type V>
+[[selectany]] given const Iter<LlrbIter<C, K, V>, C, LlrbEntry<K, V>> ITER_LLRB = {
+    .env = NULL,
+    .next = llrb_iter_next_vt<C, K, V>,
+};
+
+mono forall<constness C, type K, type V>
+[[selectany]] given const IterBack<LlrbIter<C, K, V>, C, LlrbEntry<K, V>> ITERBACK_LLRB = {
+    .env = NULL,
+    .next_back = llrb_iter_next_back_vt<C, K, V>,
+};

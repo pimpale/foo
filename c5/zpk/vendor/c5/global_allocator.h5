@@ -1,0 +1,45 @@
+#pragma once
+
+// Givens that make the libc heap the allocator for every file that includes
+// this header. Leave it out where libc is not the allocator (a kernel with
+// only slab allocators, say) and declare givens for the types that need one.
+
+#include <stdlib.h>
+#include <c5/allocator.h5>
+
+[[selectany]] void* global_alloc(size_t size, const void* env) {
+    return malloc(size);
+}
+
+[[selectany]] void* global_realloc(void* ptr, size_t size, const void* env) {
+    return realloc(ptr, size);
+}
+
+[[selectany]] void global_free(void* ptr, const void* env) {
+    free(ptr);
+}
+
+[[selectany]] given const Allocator GLOBAL_ALLOCATOR = {
+    .env = NULL,
+    .alloc = global_alloc,
+    .realloc = global_realloc,
+    .free = global_free,
+};
+
+// fixed-size objects of any type, straight from malloc
+mono forall<type T>
+[[selectany]] T* global_typed_alloc(const void* env) {
+    return malloc(sizeof(T));
+}
+
+forall<type T>
+[[selectany]] void global_typed_free(T* ptr, const void* env) {
+    free(ptr);
+}
+
+mono forall<type T>
+[[selectany]] given const TypedAllocator<T> GLOBAL_TYPED_ALLOCATOR = {
+    .env = NULL,
+    .alloc = global_typed_alloc<T>,
+    .free = global_typed_free<T>,
+};

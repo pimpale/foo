@@ -1,0 +1,676 @@
+#include "llrb.h5"
+
+mono forall<type K, type V>
+static bool is_red(const LlrbNode<K, V>* n) {
+    return n != NULL && n->red;
+}
+
+mono forall<type K, type V>
+static LlrbNode<K, V>* rotate_left(LlrbNode<K, V>* h) {
+    LlrbNode<K, V>* x = h->right;
+    h->right = x->left;
+    if(h->right != NULL) {
+        h->right->parent = h;
+    }
+    x->left = h;
+    x->parent = h->parent;
+    h->parent = x;
+    x->red = h->red;
+    h->red = true;
+    return x;
+}
+
+mono forall<type K, type V>
+static LlrbNode<K, V>* rotate_right(LlrbNode<K, V>* h) {
+    LlrbNode<K, V>* x = h->left;
+    h->left = x->right;
+    if(h->left != NULL) {
+        h->left->parent = h;
+    }
+    x->right = h;
+    x->parent = h->parent;
+    h->parent = x;
+    x->red = h->red;
+    h->red = true;
+    return x;
+}
+
+mono forall<type K, type V>
+static void flip_colors(LlrbNode<K, V>* h) {
+    h->red = !h->red;
+    h->left->red = !h->left->red;
+    h->right->red = !h->right->red;
+}
+
+mono forall<type K, type V>
+static LlrbNode<K, V>* fix_up(LlrbNode<K, V>* h) {
+    if(is_red(h->right) && !is_red(h->left)) {
+        h = rotate_left(h);
+    }
+    if(is_red(h->left) && is_red(h->left->left)) {
+        h = rotate_right(h);
+    }
+    if(is_red(h->left) && is_red(h->right)) {
+        flip_colors(h);
+    }
+    return h;
+}
+
+// `spare`, when not NULL, supplies the new node's storage instead of the
+// allocator (the llrb_insert_node path, which therefore cannot run out of
+// memory, and passes a NULL allocator). `*found` receives the new node on
+// LLRB_ERR_OK and the node already holding the key on LLRB_ERR_EXISTS;
+// rotations never move payloads, so that address stays valid once the walk
+// unwinds.
+mono forall<type K, type V>
+static LlrbNode<K, V>* insert_at(
+    LlrbNode<K, V>* h,
+    LlrbNode<K, V>* parent,
+    const K* key,
+    const V* value,
+    LlrbNode<K, V>* spare,
+    const TypedAllocator<LlrbNode<K, V>>* allocator,
+    LlrbError* result,
+    LlrbNode<K, V>** found,
+    implicit const Ord<K>* ord_k
+) {
+    if(h == NULL) {
+        LlrbNode<K, V>* n = spare;
+        if(n == NULL) {
+            n = typedalloc_alloc(.typedallocator = allocator);
+        }
+        if(n == NULL) {
+            *result = LLRB_ERR_OUT_OF_MEMORY;
+            return NULL;
+        }
+        *(K*)&n->entry.key = *key;
+        n->entry.value = *value;
+        n->left = NULL;
+        n->right = NULL;
+        n->parent = parent;
+        n->red = true;
+        *result = LLRB_ERR_OK;
+        *found = n;
+        return n;
+    }
+
+    int cmp = ord(key, &h->entry.key);
+    if(cmp < 0) {
+        LlrbNode<K, V>* left = insert_at(h->left, h, key, value, spare, allocator, result, found);
+        if(*result == LLRB_ERR_OUT_OF_MEMORY) {
+            return h;
+        }
+        h->left = left;
+    } else if(cmp > 0) {
+        LlrbNode<K, V>* right = insert_at(h->right, h, key, value, spare, allocator, result, found);
+        if(*result == LLRB_ERR_OUT_OF_MEMORY) {
+            return h;
+        }
+        h->right = right;
+    } else {
+        *result = LLRB_ERR_EXISTS;
+        *found = h;
+        return h;
+    }
+    return fix_up(h);
+}
+
+mono forall<type K, type V>
+static LlrbError insert_root(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    const V* value,
+    LlrbNode<K, V>* spare,
+    const TypedAllocator<LlrbNode<K, V>>* allocator,
+    V** slot,
+    implicit const Ord<K>* ord_k
+) {
+    LlrbError result = LLRB_ERR_OK;
+    LlrbNode<K, V>* found = NULL;
+    tree->root = insert_at(tree->root, NULL, key, value, spare, allocator, &result, &found);
+    if(tree->root != NULL) {
+        tree->root->parent = NULL;
+        tree->root->red = false;
+    }
+    if(result == LLRB_ERR_OUT_OF_MEMORY) {
+        return result;
+    }
+    if(result == LLRB_ERR_OK) {
+        tree->len++;
+    }
+    if(slot != NULL) {
+        *slot = &found->entry.value;
+    }
+    return result;
+}
+
+mono forall<type K, type V>
+static LlrbNode<K, V>* move_red_left(LlrbNode<K, V>* h) {
+    flip_colors(h);
+    if(is_red(h->right->left)) {
+        h->right = rotate_right(h->right);
+        h->right->parent = h;
+        h = rotate_left(h);
+        flip_colors(h);
+    }
+    return h;
+}
+
+mono forall<type K, type V>
+static LlrbNode<K, V>* move_red_right(LlrbNode<K, V>* h) {
+    flip_colors(h);
+    if(is_red(h->left->left)) {
+        h = rotate_right(h);
+        flip_colors(h);
+    }
+    return h;
+}
+
+mono forall<constness C, type K, type V>
+static C LlrbNode<K, V>* min_node(C LlrbNode<K, V>* h) {
+    while(h != NULL && h->left != NULL) {
+        h = h->left;
+    }
+    return h;
+}
+
+mono forall<constness C, type K, type V>
+static C LlrbNode<K, V>* max_node(C LlrbNode<K, V>* h) {
+    while(h != NULL && h->right != NULL) {
+        h = h->right;
+    }
+    return h;
+}
+
+// Unlinks the least node under h and stores it in `*removed`. Nothing is
+// freed here: the caller decides what happens to the node.
+mono forall<type K, type V>
+static LlrbNode<K, V>* remove_min(LlrbNode<K, V>* h, LlrbNode<K, V>** removed) {
+    if(h->left == NULL) {
+        *removed = h;
+        return NULL;
+    }
+    if(!is_red(h->left) && !is_red(h->left->left)) {
+        h = move_red_left(h);
+    }
+    h->left = remove_min(h->left, removed);
+    if(h->left != NULL) {
+        h->left->parent = h;
+    }
+    return fix_up(h);
+}
+
+// Unlinks the node holding *key, which must be present, and stores it in
+// `*removed`. The two-child case splices the successor node into place
+// instead of copying its payload, so the node handed back is always the one
+// that matched and every other node keeps its address.
+mono forall<type K, type V>
+static LlrbNode<K, V>* remove_at(
+    LlrbNode<K, V>* h,
+    const K* key,
+    LlrbNode<K, V>** removed,
+    implicit const Ord<K>* ord_k
+) {
+    if(ord(key, &h->entry.key) < 0) {
+        if(!is_red(h->left) && !is_red(h->left->left)) {
+            h = move_red_left(h);
+        }
+        h->left = remove_at(h->left, key, removed);
+        if(h->left != NULL) {
+            h->left->parent = h;
+        }
+    } else {
+        if(is_red(h->left)) {
+            h = rotate_right(h);
+        }
+        if(ord(key, &h->entry.key) == 0 && h->right == NULL) {
+            *removed = h;
+            return NULL;
+        }
+        if(!is_red(h->right) && !is_red(h->right->left)) {
+            h = move_red_right(h);
+        }
+        if(ord(key, &h->entry.key) == 0) {
+            LlrbNode<K, V>* successor = NULL;
+            LlrbNode<K, V>* right = remove_min(h->right, &successor);
+            successor->left = h->left;
+            successor->right = right;
+            successor->parent = h->parent;
+            successor->red = h->red;
+            if(successor->left != NULL) {
+                successor->left->parent = successor;
+            }
+            if(successor->right != NULL) {
+                successor->right->parent = successor;
+            }
+            *removed = h;
+            h = successor;
+        } else {
+            h->right = remove_at(h->right, key, removed);
+        }
+        if(h->right != NULL) {
+            h->right->parent = h;
+        }
+    }
+    return fix_up(h);
+}
+
+mono forall<constness C, type K, type V>
+static C LlrbNode<K, V>* find_node(
+    C LlrbNode<K, V>* n,
+    const K* key,
+    implicit const Ord<K>* ord_k
+) {
+    while(n != NULL) {
+        int cmp = ord(key, &n->entry.key);
+        if(cmp < 0) {
+            n = n->left;
+        } else if(cmp > 0) {
+            n = n->right;
+        } else {
+            return n;
+        }
+    }
+    return NULL;
+}
+
+// first node with key >= *key
+mono forall<constness C, type K, type V>
+static C LlrbNode<K, V>* lower_bound_node(
+    C LlrbNode<K, V>* n,
+    const K* key,
+    implicit const Ord<K>* ord_k
+) {
+    C LlrbNode<K, V>* best = NULL;
+    while(n != NULL) {
+        int cmp = ord(key, &n->entry.key);
+        if(cmp <= 0) {
+            best = n;
+            if(cmp == 0) {
+                break;
+            }
+            n = n->left;
+        } else {
+            n = n->right;
+        }
+    }
+    return best;
+}
+
+// last node with key <= *key
+mono forall<constness C, type K, type V>
+static C LlrbNode<K, V>* floor_node(
+    C LlrbNode<K, V>* n,
+    const K* key,
+    implicit const Ord<K>* ord_k
+) {
+    C LlrbNode<K, V>* best = NULL;
+    while(n != NULL) {
+        int cmp = ord(key, &n->entry.key);
+        if(cmp >= 0) {
+            best = n;
+            if(cmp == 0) {
+                break;
+            }
+            n = n->right;
+        } else {
+            n = n->left;
+        }
+    }
+    return best;
+}
+
+// Unlinks the node holding *key and stores it in `*removed`, with its entry
+// intact and its links stale. Returns false if the key is not in the tree.
+mono forall<type K, type V>
+static bool remove_root(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    LlrbNode<K, V>** removed,
+    implicit const Ord<K>* ord_k
+) {
+    if(find_node(tree->root, key) == NULL) {
+        return false;
+    }
+    if(!is_red(tree->root->left) && !is_red(tree->root->right)) {
+        tree->root->red = true;
+    }
+    tree->root = remove_at(tree->root, key, removed);
+    if(tree->root != NULL) {
+        tree->root->parent = NULL;
+        tree->root->red = false;
+    }
+    tree->len--;
+    return true;
+}
+
+mono forall<type K, type V>
+static void free_nodes(
+    LlrbNode<K, V>* h,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+) {
+    if(h == NULL) {
+        return;
+    }
+    free_nodes(h->left);
+    free_nodes(h->right);
+    typedalloc_free(h);
+}
+
+mono forall<type K, type V>
+static void drop_nodes(
+    LlrbNode<K, V>* h,
+    implicit const Drop<K>* drop_k,
+    implicit const Drop<V>* drop_v,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+) {
+    if(h == NULL) {
+        return;
+    }
+    drop_nodes(h->left);
+    drop_nodes(h->right);
+    drop((K*)&h->entry.key);
+    drop(&h->entry.value);
+    typedalloc_free(h);
+}
+
+forall<type K, type V>
+void llrb_init(Llrb<mut, K, V> *tree) {
+    tree->root = NULL;
+    tree->len = 0;
+}
+
+mono forall<type K, type V>
+void llrb_delete(
+    Llrb<mut, K, V> *tree,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+) {
+    free_nodes(tree->root);
+    tree->root = NULL;
+    tree->len = 0;
+}
+
+mono forall<type K, type V>
+void llrb_clear(
+    Llrb<mut, K, V> *tree,
+    implicit const Drop<K>* drop_k,
+    implicit const Drop<V>* drop_v,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+) {
+    drop_nodes(tree->root);
+    tree->root = NULL;
+    tree->len = 0;
+}
+
+forall<type K, type V>
+size_t llrb_len(const Llrb<const, K, V> *tree) {
+    return tree->len;
+}
+
+mono forall<type K, type V>
+LlrbError llrb_insert(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    const V* value,
+    V** slot,
+    implicit const Ord<K>* ord_k,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+) {
+    return insert_root(tree, key, value, NULL, allocator, slot);
+}
+
+mono forall<type K, type V>
+LlrbError llrb_insert_node(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    const V* value,
+    LlrbNode<K, V>* node,
+    V** slot,
+    implicit const Ord<K>* ord_k
+) {
+    return insert_root(tree, key, value, node, NULL, slot);
+}
+
+mono forall<type K, type V>
+bool llrb_remove(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    K* old_key,
+    V* old_value,
+    implicit const Ord<K>* ord_k,
+    implicit const TypedAllocator<LlrbNode<K, V>>* allocator
+) {
+    LlrbNode<K, V>* removed = NULL;
+    if(!remove_root(tree, key, &removed)) {
+        return false;
+    }
+    if(old_key != NULL) {
+        *old_key = removed->entry.key;
+    }
+    if(old_value != NULL) {
+        *old_value = removed->entry.value;
+    }
+    typedalloc_free(removed);
+    return true;
+}
+
+mono forall<type K, type V>
+bool llrb_extract(
+    Llrb<mut, K, V> *tree,
+    const K* key,
+    V* old_value,
+    LlrbNode<K, V>** node_out,
+    implicit const Ord<K>* ord_k
+) {
+    LlrbNode<K, V>* removed = NULL;
+    if(!remove_root(tree, key, &removed)) {
+        return false;
+    }
+    if(old_value != NULL) {
+        *old_value = removed->entry.value;
+    }
+    removed->left = NULL;
+    removed->right = NULL;
+    removed->parent = NULL;
+    *node_out = removed;
+    return true;
+}
+
+mono forall<type K, type V>
+bool llrb_get(
+    const Llrb<const, K, V> *tree,
+    const K* key,
+    V* value,
+    implicit const Ord<K>* ord_k
+) {
+    const LlrbNode<K, V>* n = find_node(tree->root, key);
+    if(n == NULL) {
+        return false;
+    }
+    if(value != NULL) {
+        *value = n->entry.value;
+    }
+    return true;
+}
+
+mono forall<constness C, type K, type V>
+C V* llrb_get_ref(
+    const Llrb<C, K, V> *tree,
+    const K* key,
+    implicit const Ord<K>* ord_k
+) {
+    C LlrbNode<K, V>* n = find_node(tree->root, key);
+    if(n == NULL) {
+        return NULL;
+    }
+    return &n->entry.value;
+}
+
+mono forall<type K, type V>
+bool llrb_floor(
+    const Llrb<const, K, V> *tree,
+    const K* key,
+    K* found_key,
+    V* value,
+    implicit const Ord<K>* ord_k
+) {
+    const LlrbNode<K, V>* best = floor_node(tree->root, key);
+    if(best == NULL) {
+        return false;
+    }
+    if(found_key != NULL) {
+        *found_key = best->entry.key;
+    }
+    if(value != NULL) {
+        *value = best->entry.value;
+    }
+    return true;
+}
+
+mono forall<constness C, type K, type V>
+LlrbIter<C, K, V> llrb_iter(const Llrb<C, K, V> *tree) {
+    return {
+        .front = min_node(tree->root),
+        .back = max_node(tree->root),
+        .done = tree->root == NULL
+    };
+}
+
+mono forall<constness C, type K, type V>
+LlrbIter<C, K, V> llrb_range(
+    const Llrb<C, K, V> *tree,
+    const K* low,
+    const K* high,
+    implicit const Ord<K>* ord_k
+) {
+    C LlrbNode<K, V>* front = low != NULL ? lower_bound_node(tree->root, low) : min_node(tree->root);
+    C LlrbNode<K, V>* back = high != NULL ? floor_node(tree->root, high) : max_node(tree->root);
+    // the bounds can select nothing even when both ends found a node, for
+    // example a range that falls between two adjacent keys
+    bool empty = front == NULL || back == NULL || ord(&front->entry.key, &back->entry.key) > 0;
+    return {
+        .front = front,
+        .back = back,
+        .done = empty
+    };
+}
+
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next(LlrbIter<C, K, V>* iter) {
+    if(iter->done) {
+        return NULL;
+    }
+    C LlrbNode<K, V>* n = iter->front;
+    if(n == iter->back) {
+        iter->done = true;
+    } else if(n->right != NULL) {
+        iter->front = min_node(n->right);
+    } else {
+        C LlrbNode<K, V>* child = n;
+        C LlrbNode<K, V>* parent = n->parent;
+        while(parent != NULL && child == parent->right) {
+            child = parent;
+            parent = parent->parent;
+        }
+        iter->front = parent;
+    }
+    return &n->entry;
+}
+
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next_back(LlrbIter<C, K, V>* iter) {
+    if(iter->done) {
+        return NULL;
+    }
+    C LlrbNode<K, V>* n = iter->back;
+    if(n == iter->front) {
+        iter->done = true;
+    } else if(n->left != NULL) {
+        iter->back = max_node(n->left);
+    } else {
+        C LlrbNode<K, V>* child = n;
+        C LlrbNode<K, V>* parent = n->parent;
+        while(parent != NULL && child == parent->left) {
+            child = parent;
+            parent = parent->parent;
+        }
+        iter->back = parent;
+    }
+    return &n->entry;
+}
+
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next_vt(LlrbIter<C, K, V>* iter, const void* env) {
+    return llrb_iter_next(iter);
+}
+
+mono forall<constness C, type K, type V>
+C LlrbEntry<K, V>* llrb_iter_next_back_vt(LlrbIter<C, K, V>* iter, const void* env) {
+    return llrb_iter_next_back(iter);
+}
+
+struct LlrbValidation {
+    bool valid;
+    size_t count;
+    size_t black_height;
+};
+
+mono forall<type K, type V>
+static LlrbValidation validate(
+    const LlrbNode<K, V>* node,
+    const LlrbNode<K, V>* parent,
+    const K* low,
+    const K* high,
+    implicit const Ord<K>* ord_k
+) {
+    if(node == NULL) {
+        return {
+            .valid = true,
+            .count = 0,
+            .black_height = 1
+        };
+    }
+    if(
+        node->parent != parent ||
+        (low != NULL && ord(&node->entry.key, low) <= 0) ||
+        (high != NULL && ord(&node->entry.key, high) >= 0) ||
+        is_red(node->right) ||
+        (is_red(node) && is_red(node->left))
+    ) {
+        return {
+            .valid = false,
+            .count = 0,
+            .black_height = 0
+        };
+    }
+    LlrbValidation left = validate(node->left, node, low, &node->entry.key);
+    LlrbValidation right = validate(node->right, node, &node->entry.key, high);
+    if(
+        !left.valid ||
+        !right.valid ||
+        left.black_height != right.black_height
+    ) {
+        return {
+            .valid = false,
+            .count = 0,
+            .black_height = 0
+        };
+    }
+
+    return {
+        .valid = true,
+        .count = left.count + right.count + 1,
+        .black_height = left.black_height + (node->red ? 0 : 1)
+    };
+}
+
+mono forall<type K, type V>
+bool llrb_valid(const Llrb<const, K, V> *tree, implicit const Ord<K>* ord_k) {
+    if(tree->root != NULL) {
+        if(tree->root->red || tree->root->parent != NULL) {
+            return false;
+        }
+    }
+    LlrbValidation v = validate(tree->root, NULL, NULL, NULL);
+    return v.valid && v.count == tree->len;
+}

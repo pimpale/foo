@@ -1,0 +1,43 @@
+#pragma once
+
+#include <stdint.h>
+
+exists<constness C, type E>
+struct Allocator {
+    C E* env;
+    void* (*alloc)(size_t size, C E* env);
+    void* (*realloc)(void* ptr, size_t size, C E* env);
+    void (*free)(void* ptr, C E* env);
+};
+
+
+[[selectany]] void* alloc_alloc(size_t size, implicit const Allocator* allocator) {
+    {.env=auto env, .alloc=auto alloc} = *allocator;
+    return alloc(size, env);
+}
+
+[[selectany]] void alloc_free(void* ptr, implicit const Allocator* allocator) {
+    {.env=auto env, .free=auto free} = *allocator;
+    free(ptr, env);
+}
+
+forall<type T>
+exists<constness C, type E>
+struct TypedAllocator {
+    C E* env;
+    T* (*alloc)(C E* env);
+    void (*free)(T* ptr, C E* env);
+};
+
+forall<type T>
+[[selectany]] T* typedalloc_alloc(implicit const TypedAllocator<T>* typedallocator) {
+    {.env=auto env, .alloc=auto alloc} = *typedallocator;
+    return alloc(env);
+}
+
+
+forall<type T>
+[[selectany]] void typedalloc_free(T* ptr, implicit const TypedAllocator<T>* typedallocator) {
+    {.env=auto env, .free=auto free} = *typedallocator;
+    free(ptr, env);
+}

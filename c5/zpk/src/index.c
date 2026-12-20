@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "error.h"
-#include "index.h"
+#include "index.h5"
 #include "instances/llrb_char_ptr_fileclaim.h"
 #include "instances/llrb_path_filestatus.h"
 #include "instances/llrb_slice_uint8_t_packagedata.h"
@@ -16,17 +16,16 @@
 #include "pathutils.h5"
 #include "repository.h5"
 #include "csu.h"
+#include <c5.h>
 
 // free a claims tree including its path keys
-void fileclaims_delete(llrb_char_ptr_fileclaim *claims) {
-  llrb_char_ptr_fileclaim_iter iter;
+void fileclaims_delete(Llrb<const, char*, FileClaim> *claims) {
+  auto iter = llrb_iter(claims);;
   llrb_char_ptr_fileclaim_iter_begin(claims, &iter);
-  char_ptr path;
-  FileClaim claim;
-  while (llrb_char_ptr_fileclaim_iter_next(&iter, &path, &claim)) {
-    free(path);
+  for(LlrbEntry* entry; (entry = next(&iter)); ) {
+    free(entry->key);
   }
-  llrb_char_ptr_fileclaim_delete(claims);
+  llrb_delete(claims);
 }
 
 // insert one claim. Only borrows path.
@@ -34,22 +33,27 @@ void fileclaims_delete(llrb_char_ptr_fileclaim *claims) {
 // every file below them); any duplicate involving a file claim means the zip
 // claims one path as two files or as both file and directory — reject
 static bool insert_file_claim(
-  llrb_char_ptr_fileclaim *claims,
+  Llrb<char*, FileClaim> *claims,
   // logging
   const char *op,
-  slice_uint8_t package,
+  slice<const, uint8_t> package,
   // sysroot
-  slice_uint8_t sysroot,
+  slice<const, uint8_t> sysroot,
   // key pair to insert
   char *path,
   const FileClaim *claim
 ) {
-  char *fullpath = joinpath_slice_str(usc(sysroot), str_to_slice(path));
-  FileClaim *existing = NULL;
-  if (!llrb_char_ptr_fileclaim_get_ref(claims, &fullpath, &existing)) {
+  char *fullpath = joinpath_slice_str(sysroot, str_to_slice(path));
+  FileClaim *existing = llrb_get_ref(claims, &fullpath);
+  if(existing == NULL) {
     // the tree now owns `fullpath`
-    llrb_char_ptr_fileclaim_insert(claims, &fullpath, claim);
-    return true;
+    LlrbError err = llrb_insert(
+      claims,
+      &fullpath,
+      claim,
+      NULL
+    );
+    assert(err == LLRB_ERR_OK);
   }
   bool compatible = existing->is_directory && claim->is_directory;
   if (!compatible) {
@@ -76,9 +80,9 @@ void fileclaims_collect(
   const char *op,
   slice_uint8_t package,
   slice_uint8_t sysroot,
-  llrb_char_ptr_fileclaim *claims
+  Llrb<char*, FileClaim> *claims
 ) {
-  llrb_char_ptr_fileclaim_new(claims);
+  llrb_new(claims);
   mz_uint num_files = mz_zip_reader_get_num_files(zip);
 COLLECT_ONE_FILE:
   for (mz_uint i = 0; i < num_files; i++) {
@@ -153,10 +157,9 @@ bool fileindex_contains_package(
   FileIndex *fileindex,
   slice_uint8_t package,
   bool *changed_during_transaction
-) {
-  llrb_slice_uint8_t_packagedata *packages = &fileindex->packages;
+) {  
   PackageData packagedata;
-  if (llrb_slice_uint8_t_packagedata_get(packages, &package, &packagedata)) {
+  if (llrb_get(&fileindex->packages, &package, &packagedata)) {
     *changed_during_transaction = packagedata.changed_during_transaction;
     return packagedata.installed;
   } else {
@@ -172,7 +175,7 @@ bool fileindex_contains_package(
 void merge_claims_into_index(
   FileIndex *fileindex,
   slice_uint8_t package,
-  llrb_char_ptr_fileclaim *claims,
+  Llrb<const, char*, FileClaim> *claims,
   bool simulate_installed
 ) {
 

@@ -1,14 +1,13 @@
 #include "vec.h5"
 
-#include <stdlib.h>
 #include <string.h>
 #include <assert.h>
 
 mono forall<type T>
-VecError vec_init_cap(Vec<mut, T> *vec, size_t cap) {
+VecError vec_init_cap(Vec<mut, T> *vec, size_t cap, implicit const Allocator* allocator) {
   vec->len = 0;
   vec->cap = cap;
-  vec->pData = (T*)malloc(vec->cap * sizeof(T));
+  vec->pData = alloc_alloc(vec->cap * sizeof(T));
   if(vec->pData == NULL) {
     return VEC_ERR_OUT_OF_MEMORY;
   } else {
@@ -17,12 +16,12 @@ VecError vec_init_cap(Vec<mut, T> *vec, size_t cap) {
 }
 
 mono forall<type T>
-VecError vec_init(Vec<mut, T> *vec) {
+VecError vec_init(Vec<mut, T> *vec, implicit Allocator* allocator) {
   return vec_init_cap(vec, 16);
 }
 
 mono forall<type T>
-VecError vec_pushv(Vec<mut, T> *vec, slice<const, T> src) {
+VecError vec_pushv(Vec<mut, T> *vec, slice<const, T> src, implicit const Allocator* allocator) {
   if (src.length == 0) {
     return VEC_ERR_OK;
   }
@@ -31,7 +30,7 @@ VecError vec_pushv(Vec<mut, T> *vec, slice<const, T> src) {
     while (vec->len + src.length > newcap) {
       newcap *= 2;
     }
-    void* grown = realloc(vec->pData, newcap * sizeof(T));
+    void* grown = alloc_realloc(vec->pData, newcap * sizeof(T));
     if(grown == NULL) {
       return VEC_ERR_OUT_OF_MEMORY;
     }
@@ -44,12 +43,12 @@ VecError vec_pushv(Vec<mut, T> *vec, slice<const, T> src) {
 }
 
 mono forall<type T>
-VecError vec_push(Vec<mut, T> *vec, const T *src) {
+VecError vec_push(Vec<mut, T> *vec, const T *src, implicit Allocator* allocator) {
   return vec_pushv(vec, src[...0]); 
 }
 
 mono forall<type T>
-VecError vec_from_slice(Vec<mut, T> *vec, slice<const, T> in) {
+VecError vec_from_slice(Vec<mut, T> *vec, slice<const, T> in, implicit const Allocator* allocator) {
   if(vec_init_cap(vec, in.length) != VEC_ERR_OK) {
     return VEC_ERR_OUT_OF_MEMORY;
   }
@@ -66,12 +65,14 @@ void vec_pop(Vec<mut, T> *vec, T *dest) {
 
 mono forall<type T>
 void vec_clear(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt) {  
-  { .drop = auto drop_fn } = *drop_vt;
-  if(drop_fn != NULL) {
-    for(size_t i = 0; i < vec->len; i++) {
-      drop(&vec->pData[i]);
-    }
+  for(size_t i = 0; i < vec->len; i++) {
+    drop(&vec->pData[i]);
   }
+  vec->len = 0; 
+}
+
+mono forall<type T>
+void vec_truncate(Vec<mut, T> *vec) {  
   vec->len = 0; 
 }
 
@@ -105,20 +106,33 @@ mono forall<type T>
 size_t vec_len(const Vec<const, T> *vec) { return vec->len; }
 
 mono forall<type T>
-void vec_drop(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt) {
+void vec_drop(Vec<mut, T> *vec, implicit const Drop<T>* drop_vt, implicit const Allocator* allocator) {
   vec_clear(vec);
-  free(vec->pData);
+  alloc_free(vec->pData);
 }
 
 forall<type T>
-void vec_delete(Vec<mut, T> *vec) {
-  free(vec->pData);
+void vec_delete(Vec<mut, T> *vec, implicit Allocator* allocator) {
+  alloc_free(vec->pData);
 }
 
 mono forall<type T>
-Drop<Vec<mut, T>> DERIVED_DROP_VEC(const Drop<T>* inner_vt) {
+VecDropEnv<T> DERIVED_VECDROPENV(const Drop<T>* drop_vt, const Allocator* allocator) {
   return {
-    .env = inner_vt,
-    .drop = vec_drop<T>
+    drop_vt,
+    allocator
+  };
+}
+
+mono forall<type T>
+static void vec_drop_wrapper(Vec<mut, T> *vec, VecDropEnv<T>* env) {
+  vec_drop(vec, .drop_vt=env->drop_vt, .allocator=env->allocator);
+}
+
+mono forall<type T>
+Drop<Vec<mut, T>> DERIVED_DROP_VEC(const VecDropEnv<T>* env) {
+  return {
+    .env = env,
+    .drop = vec_drop_wrapper<T>
   };
 }

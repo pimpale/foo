@@ -17,7 +17,6 @@
 #include "repository.h5"
 #include "resolvedpackage.h"
 #include <c5vec/vec.h5>
-#include "csu.h"
 
 static int do_fetch(ZpkConfiguration *conf, const Vec<const, char*> *targets, char *path) {
   LOG_ERROR_ARGS(ERR_LEVEL_INFO, cn"fetching %zu targets to %s", vec_len(targets), path);
@@ -59,7 +58,7 @@ static int do_add(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
   // build index
 
   FileIndex index;
-  fileindex_build(&index, csu(vec_as_slice(&conf->sysroot)), csu(vec_as_slice(&conf->installed_pkgs_path)));
+  fileindex_build(&index, vec_as_slice(&conf->sysroot), vec_as_slice(&conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   // contains the fsops of the actual write operation
@@ -141,7 +140,7 @@ static int do_del(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
 
   // build index
   FileIndex index;
-  fileindex_build(&index, csu(vec_as_slice(&conf->sysroot)), csu(vec_as_slice(&conf->installed_pkgs_path)));
+  fileindex_build(&index, vec_as_slice(&conf->sysroot), vec_as_slice(&conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   // contains the fsops of the actual write operation
@@ -208,7 +207,7 @@ static int do_fix(ZpkConfiguration *conf, const Vec<const, char*> *packages) {
 
   // build index
   FileIndex index;
-  fileindex_build(&index, csu(vec_as_slice(&conf->sysroot)), csu(vec_as_slice(&conf->installed_pkgs_path)));
+  fileindex_build(&index, vec_as_slice(&conf->sysroot), vec_as_slice(&conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   // create the fsops vec and the zips vec
@@ -357,7 +356,7 @@ static int do_list(
 static int do_owner(ZpkConfiguration *conf, char *path) {
   // build index
   FileIndex index;
-  fileindex_build(&index, csu(vec_as_slice(&conf->sysroot)), csu(vec_as_slice(&conf->installed_pkgs_path)));
+  fileindex_build(&index, vec_as_slice(&conf->sysroot), vec_as_slice(&conf->installed_pkgs_path));
   defer fileindex_delete(&index);
 
   char *abspath = abspath_portable(path);

@@ -11,7 +11,10 @@ struct Drop {
 forall<type T>
 [[selectany]] void drop(T* val, implicit const Drop<T>* drop_vt) {
   {auto drop_env, auto drop_fn } = *drop_vt;
-  drop_fn(val, drop_env);
+  // a NULL drop function is a trivial drop
+  if(drop_fn != NULL) {
+    drop_fn(val, drop_env);
+  }
 }
 
 // trivial drop for copyable types

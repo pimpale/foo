@@ -1,0 +1,41 @@
+#pragma once
+
+#include <stddef.h>
+
+// An iterator is a plain struct I with one operation: next returns a pointer
+// to the current element and advances, or returns NULL at the end.
+//
+// - The pointer is valid until the next call on the same iterator. Container
+//   iterators usually promise more (valid until the container is mutated).
+// - After NULL, every later call returns NULL too.
+// - Copying an iterator gives an independent position.
+// - Mutating the container invalidates its iterators.
+//
+// There is one Iter given per iterator type, so I determines C and T.
+forall<type I, covariant constness C, type T>
+exists<constness CE, type E>
+struct Iter {
+    CE E* env;
+    C T* (*next)(I* it, CE E* env);
+};
+
+forall<type I, constness C, type T>
+[[selectany]] C T* next(I* it, implicit const Iter<I, C, T>* iter_vt) {
+    {auto iter_env, auto iter_fn} = *iter_vt;
+    return iter_fn(it, iter_env);
+}
+
+// Iterators that can also be consumed from the far end. next and next_back
+// never yield the same element: the iterator ends when they meet.
+forall<type I, covariant constness C, type T>
+exists<constness CE, type E>
+struct IterBack {
+    CE E* env;
+    C T* (*next_back)(I* it, CE E* env);
+};
+
+forall<type I, constness C, type T>
+[[selectany]] C T* next_back(I* it, implicit const IterBack<I, C, T>* iterback_vt) {
+    {auto iterback_env, auto iterback_fn} = *iterback_vt;
+    return iterback_fn(it, iterback_env);
+}
